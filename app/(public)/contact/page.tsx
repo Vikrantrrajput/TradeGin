@@ -1,0 +1,164 @@
+"use client";
+
+import { useState } from "react";
+import { Mail, Phone, MapPin, Send, MessageSquare, CheckCircle2 } from "lucide-react";
+
+export default function ContactPage() {
+  const [submitted, setSubmitted] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name || !email || !message) return;
+    setSubmitted(true);
+  };
+
+  return (
+    <div className="bg-slate-50 min-h-screen py-16">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="text-center max-w-2xl mx-auto mb-16">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold mb-4">
+            <MessageSquare className="w-3.5 h-3.5" /> WE ARE HERE TO HELP
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-black text-slate-900 tracking-tight">
+            Get in Touch With Us
+          </h1>
+          <p className="text-slate-600 text-base sm:text-lg mt-3">
+            Have questions about our eBooks, video masterclasses, or your referral payouts? Reach out to our dedicated support team.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          {/* Contact Details */}
+          <div className="md:col-span-1 space-y-6">
+            <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
+                <Mail className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-slate-900 text-sm">Email Support</h3>
+              <p className="text-xs text-slate-500 mt-1">Our support desk typically replies within 2-4 hours.</p>
+              <a href="mailto:support@tradegin.in" className="text-sm font-semibold text-emerald-600 hover:underline mt-2 block">
+                support@tradegin.in
+              </a>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
+                <Phone className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-slate-900 text-sm">WhatsApp & Helpline</h3>
+              <p className="text-xs text-slate-500 mt-1">Monday – Friday: 9:00 AM – 6:00 PM IST</p>
+              <span className="text-sm font-semibold text-slate-900 mt-2 block">
+                +91 98765 43210
+              </span>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center mb-3">
+                <MapPin className="w-5 h-5" />
+              </div>
+              <h3 className="font-bold text-slate-900 text-sm">Headquarters</h3>
+              <p className="text-xs text-slate-600 mt-1">
+                TradeGin Educational Technologies<br />
+                Financial District, Gachibowli<br />
+                Hyderabad, Telangana 500032
+              </p>
+            </div>
+          </div>
+
+          {/* Form */}
+          <div className="md:col-span-2 bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-sm">
+            {submitted ? (
+              <div className="py-12 text-center">
+                <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4">
+                  <CheckCircle2 className="w-8 h-8" />
+                </div>
+                <h3 className="text-2xl font-bold text-slate-900 mb-2">Message Sent Successfully!</h3>
+                <p className="text-slate-600 max-w-md mx-auto text-sm">
+                  Thank you for reaching out. A TradeGin academic coordinator will review your inquiry and respond to <strong>{email}</strong> shortly.
+                </p>
+                <button
+                  onClick={() => setSubmitted(false)}
+                  className="mt-6 px-6 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors"
+                >
+                  Send Another Message
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-5">
+                <h3 className="text-xl font-bold text-slate-900 mb-4">Send us a Message</h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Your Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Rahul Sharma"
+                      className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Email Address
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="e.g. rahul@gmail.com"
+                      className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Subject
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="e.g. Question regarding Options Playbook"
+                    className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Your Message
+                  </label>
+                  <textarea
+                    rows={5}
+                    required
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Tell us what you need assistance with..."
+                    className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2"
+                >
+                  <Send className="w-4 h-4" /> Send Message
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

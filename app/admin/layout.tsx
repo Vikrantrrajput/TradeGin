@@ -1,0 +1,158 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  TrendingUp,
+  LayoutDashboard,
+  BookOpen,
+  GraduationCap,
+  ShoppingBag,
+  ArrowDownToLine,
+  Tag,
+  Users,
+  Settings,
+  ShieldAlert,
+  ArrowLeft,
+  Menu,
+  X,
+  LogOut,
+} from "lucide-react";
+import { useSession, signOut } from "next-auth/react";
+
+const adminNavItems = [
+  { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+  { href: "/admin/ebooks", label: "eBooks Management", icon: BookOpen },
+  { href: "/admin/courses", label: "Courses Management", icon: GraduationCap },
+  { href: "/admin/orders", label: "Orders & Transactions", icon: ShoppingBag },
+  { href: "/admin/withdrawals", label: "UPI Withdrawals", icon: ArrowDownToLine },
+  { href: "/admin/coupons", label: "Discount Coupons", icon: Tag },
+  { href: "/admin/settings", label: "Platform Settings", icon: Settings },
+];
+
+export default function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const { data: session } = useSession();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const isActive = (item: (typeof adminNavItems)[0]) => {
+    if (item.exact) return pathname === item.href;
+    return pathname.startsWith(item.href);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row font-sans text-slate-800">
+      {/* Mobile Top Header */}
+      <header className="md:hidden flex items-center justify-between px-4 py-3.5 bg-slate-950 text-white sticky top-0 z-40">
+        <div className="flex items-center gap-2">
+          <ShieldAlert className="w-5 h-5 text-amber-400" />
+          <span className="font-bold text-base">TradeGin <span className="text-amber-400">Admin</span></span>
+        </div>
+
+        <button
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          className="p-1.5 rounded-lg text-slate-300 hover:text-white"
+        >
+          {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+        </button>
+      </header>
+
+      {/* Admin Sidebar Navigation */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${
+          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div>
+          {/* Header */}
+          <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800/80">
+            <Link href="/admin" className="flex items-center gap-2">
+              <div className="w-8 h-8 bg-amber-500 rounded-xl flex items-center justify-center text-slate-950 font-black">
+                A
+              </div>
+              <div>
+                <span className="font-extrabold text-base text-white tracking-tight block">
+                  Admin Console
+                </span>
+                <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
+                  TradeGin V2
+                </span>
+              </div>
+            </Link>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="p-3 space-y-1">
+            {adminNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = isActive(item);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                    active
+                      ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
+                      : "text-slate-400 hover:text-white hover:bg-slate-900"
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? "text-slate-950" : "text-slate-400"}`} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Sidebar Footer */}
+        <div className="p-4 border-t border-slate-800 space-y-2">
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-white hover:bg-slate-900 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Student Dashboard</span>
+          </Link>
+          <button
+            onClick={() => signOut({ callbackUrl: "/" })}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/20 transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Admin Content */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        <header className="hidden md:flex h-16 bg-white border-b border-slate-200 items-center justify-between px-8 sticky top-0 z-30">
+          <div className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            Production Engine • Admin Mode
+          </div>
+
+          <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
+            <span>Admin: {session?.user?.email || "admin@tradegin.in"}</span>
+            <Link
+              href="/"
+              target="_blank"
+              className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors"
+            >
+              View Public Site
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

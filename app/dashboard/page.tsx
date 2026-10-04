@@ -1,0 +1,253 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  BookOpen,
+  GraduationCap,
+  Wallet,
+  Users,
+  ArrowRight,
+  Copy,
+  Check,
+  Share2,
+  Sparkles,
+  ArrowUpRight,
+  PlayCircle,
+  Clock,
+} from "lucide-react";
+import { useSession } from "next-auth/react";
+
+export default function DashboardOverviewPage() {
+  const { data: session } = useSession();
+  const [copied, setCopied] = useState(false);
+
+  const referralCode = session?.user?.referralCode || "TG7F9A2";
+  const referralLink = `${typeof window !== "undefined" ? window.location.origin : "https://tradegin.in"}/signup?ref=${referralCode}`;
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(referralLink);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleShareWhatsApp = () => {
+    const text = encodeURIComponent(
+      `Hey! I'm learning price action trading on TradeGin. Sign up with my link to get access to top trading eBooks and courses: ${referralLink}`
+    );
+    window.open(`https://api.whatsapp.com/send?text=${text}`, "_blank");
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Top Welcome Banner */}
+      <div className="relative overflow-hidden bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950 rounded-3xl p-6 sm:p-8 text-white border border-slate-800 shadow-sm">
+        <div className="relative z-10 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 text-xs font-semibold mb-3 border border-emerald-500/30">
+            <Sparkles className="w-3.5 h-3.5" /> Welcome to your Trading Station
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
+            Welcome back, {session?.user?.name || "Trader"}!
+          </h1>
+          <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
+            Continue sharpening your market edge. Access your library materials, review your referral commissions, and monitor upcoming course modules.
+          </p>
+        </div>
+      </div>
+
+      {/* 4 Stats Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {/* Wallet Balance */}
+        <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              Available Wallet
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">₹400</div>
+            <div className="text-[11px] text-slate-500 mt-1">Min. ₹500 for UPI payout</div>
+          </div>
+          <Link
+            href="/dashboard/withdrawals"
+            className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-emerald-600 flex items-center justify-between group"
+          >
+            <span>Withdraw funds</span>
+            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+          </Link>
+        </div>
+
+        {/* My eBooks */}
+        <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              My eBooks
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+              <BookOpen className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">1 eBook</div>
+            <div className="text-[11px] text-slate-500 mt-1">Interactive web reader ready</div>
+          </div>
+          <Link
+            href="/dashboard/library"
+            className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-blue-600 flex items-center justify-between group"
+          >
+            <span>Open library</span>
+            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+          </Link>
+        </div>
+
+        {/* My Courses */}
+        <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              Enrolled Courses
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+              <GraduationCap className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">1 Course</div>
+            <div className="text-[11px] text-slate-500 mt-1">2 of 24 lessons completed (8%)</div>
+          </div>
+          <Link
+            href="/dashboard/library"
+            className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-indigo-600 flex items-center justify-between group"
+          >
+            <span>Resume learning</span>
+            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+          </Link>
+        </div>
+
+        {/* Total Referrals */}
+        <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              Referrals Converted
+            </span>
+            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+              <Users className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">3 Friends</div>
+            <div className="text-[11px] text-slate-500 mt-1">₹400 total rewards earned</div>
+          </div>
+          <Link
+            href="/dashboard/referrals"
+            className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-amber-600 flex items-center justify-between group"
+          >
+            <span>View referral ledger</span>
+            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Referral Link Quick Banner */}
+      <div className="bg-gradient-to-r from-emerald-600 to-teal-700 rounded-3xl p-6 sm:p-7 text-white flex flex-col lg:flex-row items-center justify-between gap-6 shadow-md">
+        <div className="space-y-1">
+          <span className="text-xs font-bold uppercase tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
+            Earn ₹100 – ₹200 Per Friend
+          </span>
+          <h3 className="text-xl font-bold">Your Unique Invite Link</h3>
+          <p className="text-xs text-emerald-100 max-w-lg">
+            Share this link with fellow traders. When they sign up and buy their first eBook or course, your reward credits directly to your wallet!
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
+          <div className="flex items-center gap-2 bg-slate-900/60 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/10 text-xs font-mono text-white w-full sm:w-auto overflow-hidden">
+            <span className="truncate max-w-[200px]">{referralLink}</span>
+            <button
+              onClick={handleCopy}
+              className="p-1 hover:text-emerald-400 shrink-0 transition-colors"
+              title="Copy Link"
+            >
+              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <button
+            onClick={handleShareWhatsApp}
+            className="w-full sm:w-auto px-4 py-2.5 rounded-2xl bg-white text-emerald-900 text-xs font-bold hover:bg-emerald-50 transition-colors flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <Share2 className="w-4 h-4" /> Share on WhatsApp
+          </button>
+        </div>
+      </div>
+
+      {/* Recent Activity & Resume Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        {/* Continue Learning */}
+        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-sm space-y-4">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-bold text-slate-900 text-base">In Progress Courses</h3>
+            <Link href="/dashboard/library" className="text-xs font-semibold text-indigo-600 hover:underline">
+              View All
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <PlayCircle className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="font-bold text-slate-900 text-sm truncate">
+                Complete Stock Market & Price Action Masterclass
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Next: Lesson 3 - Candlestick Geometry & Real Bodies
+              </p>
+              <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2.5 overflow-hidden">
+                <div className="bg-indigo-600 h-full rounded-full w-[8%]" />
+              </div>
+            </div>
+            <Link
+              href="/dashboard/courses/cs-1"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-indigo-600 transition-colors shrink-0"
+            >
+              Resume
+            </Link>
+          </div>
+        </div>
+
+        {/* Recent eBook in Library */}
+        <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/80 shadow-sm space-y-4">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="font-bold text-slate-900 text-base">Your Active eBooks</h3>
+            <Link href="/dashboard/library" className="text-xs font-semibold text-emerald-600 hover:underline">
+              View All
+            </Link>
+          </div>
+
+          <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <BookOpen className="w-6 h-6" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h4 className="font-bold text-slate-900 text-sm truncate">
+                Mastering Price Action Trading in Indian Markets
+              </h4>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Chapter 2: Support, Resistance & Liquidity Run Mechanics
+              </p>
+            </div>
+            <Link
+              href="/dashboard/library/ebook/eb-1"
+              className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-emerald-600 transition-colors shrink-0"
+            >
+              Read
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

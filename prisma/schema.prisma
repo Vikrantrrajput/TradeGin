@@ -1,0 +1,406 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum ProductType {
+  EBOOK
+  COURSE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum WithdrawalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSING
+  COMPLETED
+}
+
+enum ReferralStatus {
+  PENDING
+  REWARDED
+  REVERSED
+  INELIGIBLE
+}
+
+enum LedgerType {
+  CREDIT
+  DEBIT
+  DEBIT_REVERSAL
+  CREDIT_REVERSAL
+}
+
+enum NotificationType {
+  PURCHASE
+  REFERRAL
+  WITHDRAWAL
+  ANNOUNCEMENT
+  SYSTEM
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  emailVerified DateTime?
+  passwordHash String?
+  image        String?
+  role         Role      @default(USER)
+  referralCode String    @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  referredById  String?
+  referredBy    User?   @relation("UserReferrals", fields: [referredById], references: [id])
+  referees      User[]  @relation("UserReferrals")
+
+  accounts         Account[]
+  sessions         Session[]
+  purchases        Purchase[]
+  ledgerEntries    EarningsLedger[]
+  withdrawals      Withdrawal[]
+  notifications    Notification[]
+  referralsMade    Referral[]       @relation("ReferrerRelation")
+  referralReceived Referral?        @relation("ReferredRelation")
+  passwordResets   PasswordResetToken[]
+  auditLogs        AuditLog[]
+
+  @@index([email])
+  @@index([referralCode])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expires   DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id             String       @id @default(cuid())
+  name           String
+  slug           String       @unique
+  description    String?
+  type           ProductType?
+  active         Boolean      @default(true)
+  referralAmount Decimal?     @db.Decimal(10, 2)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  ebooks  Ebook[]
+  courses Course[]
+
+  @@index([slug])
+  @@index([active])
+}
+
+model Ebook {
+  id               String   @id @default(cuid())
+  title            String
+  slug             String   @unique
+  shortDescription String
+  description      String   @db.Text
+  price            Decimal  @db.Decimal(10, 2)
+  coverImage       String?
+  fileKey          String?
+  active           Boolean  @default(true)
+  featured         Boolean  @default(false)
+  whatYouWillLearn String[]
+  metaTitle        String?
+  metaDescription  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+
+  chapters            EbookChapter[]
+
+  @@index([slug])
+  @@index([active])
+  @@index([featured])
+}
+
+model EbookChapter {
+  id      String @id @default(cuid())
+  ebookId String
+  title   String
+  content String @db.Text
+  order   Int
+
+  ebook Ebook @relation(fields: [ebookId], references: [id], onDelete: Cascade)
+
+  @@index([ebookId])
+}
+
+model Course {
+  id               String   @id @default(cuid())
+  title            String
+  slug             String   @unique
+  shortDescription String
+  description      String   @db.Text
+  price            Decimal  @db.Decimal(10, 2)
+  thumbnail        String?
+  active           Boolean  @default(true)
+  featured         Boolean  @default(false)
+  metaTitle        String?
+  metaDescription  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+
+  lessons             CourseLesson[]
+
+  @@index([slug])
+  @@index([active])
+  @@index([featured])
+}
+
+model CourseLesson {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  content     String?  @db.Text
+  videoUrl    String?
+  lessonOrder Int
+  duration    String?
+  isFree      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course   Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progress LessonProgress[]
+
+  @@index([courseId])
+}
+
+model LessonProgress {
+  id        String   @id @default(cuid())
+  userId    String
+  lessonId  String
+  completed Boolean  @default(false)
+  watchedAt DateTime @default(now())
+
+  lesson CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId])
+}
+
+model Purchase {
+  id              String        @id @default(cuid())
+  userId          String
+  productId       String
+  productType     ProductType
+  originalPrice   Decimal       @db.Decimal(10, 2)
+  discountAmount  Decimal       @default(0) @db.Decimal(10, 2)
+  finalPrice      Decimal       @db.Decimal(10, 2)
+  couponCode      String?
+  stripeSessionId String?
+  stripePaymentId String?       @unique
+  paymentStatus   PaymentStatus @default(PENDING)
+  createdAt       DateTime      @default(now())
+  refundedAt      DateTime?
+
+  user     User      @relation(fields: [userId], references: [id])
+  coupon   Coupon?   @relation(fields: [couponCode], references: [code])
+  referral Referral?
+
+  @@index([userId])
+  @@index([productId])
+  @@index([stripePaymentId])
+  @@index([paymentStatus])
+}
+
+model Coupon {
+  id            String      @id @default(cuid())
+  code          String      @unique
+  discountType  DiscountType
+  discountValue Decimal     @db.Decimal(10, 2)
+  expiresAt     DateTime?
+  usageLimit    Int         @default(100)
+  usageCount    Int         @default(0)
+  active        Boolean     @default(true)
+  minOrderValue Decimal?    @db.Decimal(10, 2)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  purchases Purchase[]
+  usages    CouponUsage[]
+}
+
+model CouponUsage {
+  id         String   @id @default(cuid())
+  couponId   String
+  userId     String
+  purchaseId String
+  usedAt     DateTime @default(now())
+
+  coupon Coupon @relation(fields: [couponId], references: [id])
+
+  @@index([couponId])
+  @@index([userId])
+}
+
+model Referral {
+  id             String        @id @default(cuid())
+  referrerId     String
+  referredUserId String        @unique
+  purchaseId     String?       @unique
+  rewardAmount   Decimal       @default(0) @db.Decimal(10, 2)
+  status         ReferralStatus @default(PENDING)
+  createdAt      DateTime      @default(now())
+  rewardedAt     DateTime?
+  reversedAt     DateTime?
+
+  referrer     User      @relation("ReferrerRelation", fields: [referrerId], references: [id])
+  referredUser User      @relation("ReferredRelation", fields: [referredUserId], references: [id])
+  purchase     Purchase? @relation(fields: [purchaseId], references: [id])
+
+  @@index([referrerId])
+  @@index([status])
+}
+
+model EarningsLedger {
+  id          String     @id @default(cuid())
+  userId      String
+  type        LedgerType
+  amount      Decimal    @db.Decimal(10, 2)
+  description String
+  referenceId String?
+  createdAt   DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model Withdrawal {
+  id            String           @id @default(cuid())
+  userId        String
+  amount        Decimal          @db.Decimal(10, 2)
+  upiId         String
+  status        WithdrawalStatus @default(PENDING)
+  adminNotes    String?
+  ledgerDebitId String?
+  requestedAt   DateTime         @default(now())
+  processedAt   DateTime?
+  completedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String?
+  title     String
+  message   String           @db.Text
+  type      NotificationType
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+model PlatformSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+
+  @@index([key])
+}
+
+model ReferralEligibility {
+  id             String      @id @default(cuid())
+  productId      String      @unique
+  productType    ProductType
+  eligible       Boolean     @default(true)
+  rewardOverride Decimal?    @db.Decimal(10, 2)
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   String?  @db.Text
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [userId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
