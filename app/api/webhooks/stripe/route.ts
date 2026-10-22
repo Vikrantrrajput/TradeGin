@@ -11,12 +11,13 @@ export async function POST(req: NextRequest) {
 
   let event: any;
 
+  if (!webhookSecret || !sig) {
+    console.warn("Stripe webhook received without secret or signature; rejecting unverified payload.");
+    return NextResponse.json({ error: "Missing webhook secret or signature" }, { status: 400 });
+  }
+
   try {
-    if (webhookSecret && sig) {
-      event = stripe.webhooks.constructEvent(body, sig, webhookSecret);
-    } else {
-      event = JSON.parse(body);
-    }
+    event = stripe.webhooks.constructEvent(body, sig, webhookSecret);
   } catch (err: any) {
     console.error(`Webhook signature verification failed: ${err.message}`);
     return NextResponse.json({ error: "Webhook signature verification failed" }, { status: 400 });

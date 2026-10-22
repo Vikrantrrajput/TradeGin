@@ -19,6 +19,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
+import { processRazorpayCheckout } from "@/lib/razorpay-client";
 
 // Mock ebook details mapping for demo and SSR
 const ebookDatabase: Record<string, any> = {
@@ -85,6 +86,103 @@ const ebookDatabase: Record<string, any> = {
       { order: 8, title: "Weekly Expiry Playbook: Strike Selection & Scalping", pages: 25 },
     ],
   },
+  "risk-management-mindset": {
+    id: "eb-3",
+    title: "Risk Management & The Disciplined Trader's Mindset",
+    slug: "risk-management-mindset",
+    shortDescription: "Eliminate emotional revenge trading, calculate exact position sizes, protect capital, and build sustainable trading habits.",
+    description: `Trading success is 80% psychology and risk control. This eBook reveals mathematical sizing frameworks, ruin probabilities, and psychological tactics to remain calm and disciplined during drawdowns.`,
+    price: 399,
+    originalPrice: 799,
+    category: { name: "Psychology", slug: "psychology" },
+    featured: false,
+    rating: 4.92,
+    reviewCount: 198,
+    pages: 160,
+    whatYouWillLearn: [
+      "Master the 1% and 2% risk sizing rule across intraday positions",
+      "Calculate risk-of-ruin curves based on historical win-rate metrics",
+      "Identify emotional triggers that lead to revenge over-trading",
+      "Build a pre-market checklist that removes impulsive behavior",
+    ],
+    chapters: [
+      { order: 1, title: "The Casino Analogy: Thinking in Probabilities", pages: 20 },
+      { order: 2, title: "Position Sizing Matrix & ATR-Based Stops", pages: 25 },
+      { order: 3, title: "Handling Drawdowns & Mental Capital Recovery", pages: 22 },
+    ],
+  },
+  "technical-indicators-decoded": {
+    id: "eb-4",
+    title: "Technical Indicators Decoded: RSI, MACD & EMA Systems",
+    slug: "technical-indicators-decoded",
+    shortDescription: "Filter fakeouts and learn high-confluence indicator strategies that complement raw price action on intraday timeframes.",
+    description: `Indicators should confirm price, not precede it. Learn how to combine RSI divergences, MACD histogram momentum, and exponential moving averages with pure market structure.`,
+    price: 449,
+    originalPrice: 899,
+    category: { name: "Technical Analysis", slug: "technical-analysis" },
+    featured: false,
+    rating: 4.88,
+    reviewCount: 165,
+    pages: 175,
+    whatYouWillLearn: [
+      "Read RSI hidden and regular divergence setups at major support/resistance",
+      "Use EMA ribbons (9, 21, 50, 200) to gauge trend strength and pullback triggers",
+      "Filter false breakout signals using volume and momentum oscillator confirmation",
+    ],
+    chapters: [
+      { order: 1, title: "The Mechanics of Momentum Oscillators", pages: 22 },
+      { order: 2, title: "RSI Divergence Masterclass", pages: 28 },
+      { order: 3, title: "EMA Confluence & Dynamic Trail Stops", pages: 24 },
+    ],
+  },
+  "swing-trading-strategies-equities": {
+    id: "eb-5",
+    title: "Swing Trading Strategies for Indian Equities",
+    slug: "swing-trading-strategies-equities",
+    shortDescription: "Identify multi-week trends, sector rotations, and stage analysis breakouts in mid-cap and large-cap NSE stocks.",
+    description: `Designed for busy professionals and position traders. Learn how to capture 10% to 30% swings in Indian stocks without watching charts all day.`,
+    price: 549,
+    originalPrice: 1099,
+    category: { name: "Swing Trading", slug: "swing-trading" },
+    featured: false,
+    rating: 4.93,
+    reviewCount: 215,
+    pages: 195,
+    whatYouWillLearn: [
+      "Stan Weinstein's Stage Analysis applied to Nifty 500 stocks",
+      "Identify institutional accumulation before high-volume stage 2 breakouts",
+      "Execute trailing stop strategies that let winning swing trades run",
+    ],
+    chapters: [
+      { order: 1, title: "Stage Analysis & Market Cycles", pages: 25 },
+      { order: 2, title: "Scanning for High Relative Strength Equities", pages: 30 },
+      { order: 3, title: "Entry Tactics: Pocket Pivots & Cup with Handle", pages: 28 },
+    ],
+  },
+  "candlestick-patterns-encyclopedia": {
+    id: "eb-6",
+    title: "Candlestick Patterns Encyclopedia",
+    slug: "candlestick-patterns-encyclopedia",
+    shortDescription: "The definitive reference manual for 40+ single, dual, and multi-candlestick reversal and continuation setups.",
+    description: `Every candlestick formation categorized by win-rate, market context, and volume criteria. A must-have reference manual on every Indian trader's desk.`,
+    price: 599,
+    originalPrice: 1199,
+    category: { name: "Price Action", slug: "price-action" },
+    featured: false,
+    rating: 4.97,
+    reviewCount: 310,
+    pages: 220,
+    whatYouWillLearn: [
+      "Understand the story behind pinbars, engulfing candles, and morning stars",
+      "Filter out 80% of low-probability candlestick patterns using structural location",
+      "Volume spread analysis confirmation for high-volume hammer wicks",
+    ],
+    chapters: [
+      { order: 1, title: "Single-Candle Reversal Signatures", pages: 32 },
+      { order: 2, title: "Dual & Multi-Candle Patterns", pages: 38 },
+      { order: 3, title: "Volume Spread Analysis Rules", pages: 26 },
+    ],
+  },
 };
 
 export default function EbookDetailPage() {
@@ -97,8 +195,46 @@ export default function EbookDetailPage() {
   const [couponCode, setCouponCode] = useState("");
   const [discount, setDiscount] = useState<number | null>(null);
   const [couponError, setCouponError] = useState("");
+  const [fetchedEbook, setFetchedEbook] = useState<any | null>(null);
 
-  const ebook = ebookDatabase[slug] || {
+  useState(() => {
+    if (slug && !ebookDatabase[slug]) {
+      fetch(`/api/ebooks?slug=${encodeURIComponent(slug)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          const found = data.ebook || (data.ebooks && data.ebooks.find((b: any) => b.slug === slug || b.id === slug));
+          if (found) {
+              setFetchedEbook({
+                id: found.id,
+                title: found.title,
+                slug: found.slug,
+                shortDescription: found.shortDescription,
+                description: found.description || found.shortDescription,
+                price: Number(found.price),
+                originalPrice: Math.round(Number(found.price) * 1.5),
+                category: typeof found.category === "object" ? found.category : { name: found.category || "Price Action", slug: "price-action" },
+                featured: found.featured || false,
+                rating: 4.9,
+                reviewCount: 150,
+                pages: found.pages || 120,
+                whatYouWillLearn: found.whatYouWillLearn || [
+                  "Core market fundamentals and structure",
+                  "Risk-reward optimization and stop loss placement",
+                  "Actionable entry patterns and exits",
+                ],
+                chapters: (found.chapters || []).map((ch: any, idx: number) => ({
+                  order: ch.order || idx + 1,
+                  title: ch.title || `Chapter ${idx + 1}`,
+                  pages: 20,
+                })),
+              });
+            }
+          })
+          .catch(() => {});
+    }
+  });
+
+  const ebook = fetchedEbook || ebookDatabase[slug] || {
     id: "eb-generic",
     title: slug ? slug.replace(/-/g, " ").toUpperCase() : "Trading eBook",
     slug: slug,
@@ -156,29 +292,24 @@ export default function EbookDetailPage() {
       return;
     }
     setLoading(true);
-    try {
-      const res = await fetch("/api/checkout/create-session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productId: ebook.id,
-          productType: "EBOOK",
-          couponCode: discount ? couponCode : undefined,
-        }),
-      });
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else if (data.freePurchase) {
-        router.push("/dashboard/library");
-      } else {
-        alert(data.error || "Unable to initiate checkout");
-      }
-    } catch {
-      alert("Payment gateway error. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    await processRazorpayCheckout({
+      productId: ebook.id,
+      productType: "EBOOK",
+      couponCode: discount ? couponCode : undefined,
+      productTitle: ebook.title,
+      productPrice: ebook.price,
+      productSlug: ebook.slug,
+      onSuccess: (redirectUrl) => {
+        router.push(redirectUrl);
+      },
+      onError: (errMessage) => {
+        alert(errMessage);
+        setLoading(false);
+      },
+      onClose: () => {
+        setLoading(false);
+      },
+    });
   };
 
   return (

@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -22,6 +23,7 @@ enum PaymentStatus {
   PAID
   FAILED
   REFUNDED
+  PARTIALLY_REFUNDED
 }
 
 enum WithdrawalStatus {
@@ -258,20 +260,41 @@ model Purchase {
   discountAmount  Decimal       @default(0) @db.Decimal(10, 2)
   finalPrice      Decimal       @db.Decimal(10, 2)
   couponCode      String?
-  stripeSessionId String?
-  stripePaymentId String?       @unique
-  paymentStatus   PaymentStatus @default(PENDING)
-  createdAt       DateTime      @default(now())
-  refundedAt      DateTime?
+  stripeSessionId   String?
+  stripePaymentId   String?       @unique
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?       @unique
+  razorpaySignature String?
+  refundedAmount    Decimal       @default(0) @db.Decimal(10, 2)
+  paymentStatus     PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  refundedAt        DateTime?
 
   user     User      @relation(fields: [userId], references: [id])
   coupon   Coupon?   @relation(fields: [couponCode], references: [code])
   referral Referral?
+  refunds  RefundRecord[]
 
   @@index([userId])
   @@index([productId])
   @@index([stripePaymentId])
+  @@index([razorpayOrderId])
+  @@index([razorpayPaymentId])
   @@index([paymentStatus])
+}
+
+model RefundRecord {
+  id               String   @id @default(cuid())
+  purchaseId       String
+  razorpayRefundId String   @unique
+  amount           Decimal  @db.Decimal(10, 2)
+  status           String   @default("processed")
+  createdAt        DateTime @default(now())
+
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseId])
+  @@index([razorpayRefundId])
 }
 
 model Coupon {
@@ -403,4 +426,37 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([userId])
   @@index([createdAt])
+}
+
+enum WebhookProvider {
+  RAZORPAY
+  STRIPE
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model WebhookEvent {
+  id             String             @id @default(cuid())
+  provider       WebhookProvider
+  eventId        String
+  eventType      String
+  payload        String             @db.Text
+  status         WebhookEventStatus @default(RECEIVED)
+  error          String?            @db.Text
+  processedAt    DateTime?
+  leaseExpiresAt DateTime?
+  claimToken     String?
+  createdAt      DateTime           @default(now())
+
+  @@unique([provider, eventId])
+  @@index([provider, eventType])
+  @@index([status])
+  @@index([createdAt])
+  @@index([leaseExpiresAt])
 }

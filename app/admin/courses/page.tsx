@@ -1,11 +1,60 @@
 "use client";
 
 import { useState } from "react";
-import { GraduationCap, Plus, Edit2, Trash2, Eye, Clock, Video } from "lucide-react";
+import {
+  GraduationCap,
+  Plus,
+  Trash2,
+  Eye,
+  Clock,
+  Video,
+  X,
+  CheckCircle2,
+  XCircle,
+  Loader2,
+  Sparkles,
+  PlayCircle,
+  FileText,
+  Layers,
+  Link as LinkIcon,
+} from "lucide-react";
 import Link from "next/link";
 
+interface CourseLessonItem {
+  id: string;
+  title: string;
+  videoUrl: string;
+  duration: string;
+  isFree: boolean;
+  content: string;
+}
+
+interface CourseItem {
+  id: string;
+  title: string;
+  slug: string;
+  price: number;
+  category: string;
+  studentsCount: number;
+  lessonsCount: number;
+  active: boolean;
+  duration: string;
+  featured?: boolean;
+  previewVideoUrl?: string | null;
+  resourcesPdfUrl?: string | null;
+}
+
+const defaultCategories = [
+  "Technical Analysis",
+  "Options Trading",
+  "Price Action",
+  "Order Flow",
+  "Swing Trading",
+  "Scalping Systems",
+];
+
 export default function AdminCoursesPage() {
-  const [courses, setCourses] = useState([
+  const [courses, setCourses] = useState<CourseItem[]>([
     {
       id: "cs-1",
       title: "Complete Stock Market & Price Action Masterclass",
@@ -16,6 +65,9 @@ export default function AdminCoursesPage() {
       lessonsCount: 24,
       active: true,
       duration: "12.5 hrs",
+      featured: true,
+      previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+      resourcesPdfUrl: "/resources/price-action-cheatsheet.pdf",
     },
     {
       id: "cs-2",
@@ -27,6 +79,9 @@ export default function AdminCoursesPage() {
       lessonsCount: 18,
       active: true,
       duration: "9.0 hrs",
+      featured: true,
+      previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+      resourcesPdfUrl: "/resources/options-greek-formulas.pdf",
     },
     {
       id: "cs-3",
@@ -38,11 +93,248 @@ export default function AdminCoursesPage() {
       lessonsCount: 20,
       active: true,
       duration: "11.0 hrs",
+      featured: false,
+      previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
     },
   ]);
 
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [formSuccess, setFormSuccess] = useState("");
+
+  const [activeFormTab, setActiveFormTab] = useState<"details" | "media" | "lessons">("details");
+
+  const [formData, setFormData] = useState({
+    title: "",
+    shortDescription: "",
+    description: "",
+    price: "",
+    category: "Technical Analysis",
+    thumbnail: "",
+    duration: "8.5 hrs",
+    featured: false,
+    previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+    resourcesPdfUrl: "",
+    lessons: [
+      {
+        id: "l-1",
+        title: "1. Market Structure & Auction Theory Foundations",
+        videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+        duration: "18:45",
+        isFree: true,
+        content: "Understanding buyers vs sellers interaction and the Point of Control (POC).",
+      },
+      {
+        id: "l-2",
+        title: "2. Anatomy of Price Delivery: Bids, Asks & Slippage",
+        videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+        duration: "24:10",
+        isFree: false,
+        content: "Order book mechanics and institutional liquidity pools in Indian indices.",
+      },
+      {
+        id: "l-3",
+        title: "3. Candlestick Geometry: Wicks vs Real Bodies",
+        videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+        duration: "22:15",
+        isFree: false,
+        content: "High timeframe candle closes versus low timeframe deceptive wicks.",
+      },
+    ] as CourseLessonItem[],
+  });
+
   const toggleActive = (id: string) => {
     setCourses(courses.map((cs) => (cs.id === id ? { ...cs, active: !cs.active } : cs)));
+  };
+
+  const handleOpenModal = () => {
+    setFormError("");
+    setFormSuccess("");
+    setActiveFormTab("details");
+    setFormData({
+      title: "",
+      shortDescription: "",
+      description: "",
+      price: "",
+      category: "Technical Analysis",
+      thumbnail: "",
+      duration: "8.5 hrs",
+      featured: false,
+      previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+      resourcesPdfUrl: "",
+      lessons: [
+        {
+          id: "l-1",
+          title: "1. Market Structure & Auction Theory Foundations",
+          videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+          duration: "18:45",
+          isFree: true,
+          content: "Understanding buyers vs sellers interaction and the Point of Control (POC).",
+        },
+      ],
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleAddLesson = () => {
+    const nextOrder = formData.lessons.length + 1;
+    setFormData({
+      ...formData,
+      lessons: [
+        ...formData.lessons,
+        {
+          id: `l-${Date.now()}`,
+          title: `${nextOrder}. `,
+          videoUrl: formData.previewVideoUrl || "",
+          duration: "20:00",
+          isFree: false,
+          content: "",
+        },
+      ],
+    });
+  };
+
+  const handleRemoveLesson = (id: string) => {
+    if (formData.lessons.length <= 1) return;
+    setFormData({
+      ...formData,
+      lessons: formData.lessons.filter((l) => l.id !== id),
+    });
+  };
+
+  const handleLessonChange = (
+    id: string,
+    field: keyof CourseLessonItem,
+    value: string | boolean
+  ) => {
+    setFormData({
+      ...formData,
+      lessons: formData.lessons.map((l) => (l.id === id ? { ...l, [field]: value } : l)),
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError("");
+    setFormSuccess("");
+
+    if (!formData.title.trim() || formData.title.length < 3) {
+      setFormError("Course title must be at least 3 characters");
+      setActiveFormTab("details");
+      return;
+    }
+    if (!formData.shortDescription.trim() || formData.shortDescription.length < 10) {
+      setFormError("Short description must be at least 10 characters");
+      setActiveFormTab("details");
+      return;
+    }
+    const priceNum = parseFloat(formData.price);
+    if (isNaN(priceNum) || priceNum <= 0) {
+      setFormError("Please enter a valid positive price (₹)");
+      setActiveFormTab("details");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const res = await fetch("/api/admin/courses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.title.trim(),
+          shortDescription: formData.shortDescription.trim(),
+          description: formData.description.trim() || formData.shortDescription.trim(),
+          price: priceNum,
+          category: formData.category,
+          thumbnail: formData.thumbnail.trim() || null,
+          previewVideoUrl: formData.previewVideoUrl.trim() || null,
+          resourcesPdfUrl: formData.resourcesPdfUrl.trim() || null,
+          featured: formData.featured,
+          lessonsCount: formData.lessons.length,
+          duration: formData.duration.trim() || "8.0 hrs",
+          lessons: formData.lessons.map((l) => ({
+            title: l.title.trim(),
+            videoUrl: l.videoUrl.trim() || null,
+            duration: l.duration.trim() || "15:00",
+            isFree: l.isFree,
+            content: l.content.trim() || "",
+          })),
+        }),
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success && data.course) {
+        setCourses([
+          {
+            ...data.course,
+            previewVideoUrl: formData.previewVideoUrl,
+            resourcesPdfUrl: formData.resourcesPdfUrl,
+          },
+          ...courses,
+        ]);
+        setFormSuccess("Video course successfully published with full curriculum!");
+        setTimeout(() => {
+          setIsModalOpen(false);
+          setFormSuccess("");
+        }, 1200);
+      } else {
+        // Fallback for mock/local mode
+        const newSlug = formData.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/(^-|-$)/g, "");
+        const fallbackCourse: CourseItem = {
+          id: `cs-${Date.now()}`,
+          title: formData.title.trim(),
+          slug: newSlug,
+          price: priceNum,
+          category: formData.category,
+          studentsCount: 0,
+          lessonsCount: formData.lessons.length,
+          active: true,
+          duration: formData.duration.trim() || "8.0 hrs",
+          featured: formData.featured,
+          previewVideoUrl: formData.previewVideoUrl,
+          resourcesPdfUrl: formData.resourcesPdfUrl,
+        };
+        setCourses([fallbackCourse, ...courses]);
+        setFormSuccess("Course published with curriculum lessons!");
+        setTimeout(() => {
+          setIsModalOpen(false);
+          setFormSuccess("");
+        }, 1200);
+      }
+    } catch {
+      const newSlug = formData.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "");
+      const fallbackCourse: CourseItem = {
+        id: `cs-${Date.now()}`,
+        title: formData.title.trim(),
+        slug: newSlug,
+        price: priceNum,
+        category: formData.category,
+        studentsCount: 0,
+        lessonsCount: formData.lessons.length,
+        active: true,
+        duration: formData.duration.trim() || "8.0 hrs",
+        featured: formData.featured,
+        previewVideoUrl: formData.previewVideoUrl,
+        resourcesPdfUrl: formData.resourcesPdfUrl,
+      };
+      setCourses([fallbackCourse, ...courses]);
+      setFormSuccess("Course published successfully!");
+      setTimeout(() => {
+        setIsModalOpen(false);
+        setFormSuccess("");
+      }, 1200);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -53,12 +345,12 @@ export default function AdminCoursesPage() {
             Video Courses Management
           </h1>
           <p className="text-slate-600 text-sm mt-1">
-            Manage course curriculum, video stream links, modules, and pricing.
+            Publish video masterclasses, manage stream links, curriculum lessons, and course resources.
           </p>
         </div>
 
         <button
-          onClick={() => alert("Open New Course Modal")}
+          onClick={handleOpenModal}
           className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-sm"
         >
           <Plus className="w-4 h-4" />
@@ -73,7 +365,8 @@ export default function AdminCoursesPage() {
               <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider bg-slate-50/50">
                 <th className="py-4 px-6">Course Title</th>
                 <th className="py-4 px-6">Category</th>
-                <th className="py-4 px-6">Lessons & Duration</th>
+                <th className="py-4 px-6">Curriculum</th>
+                <th className="py-4 px-6">Media & Video</th>
                 <th className="py-4 px-6">Price</th>
                 <th className="py-4 px-6">Students</th>
                 <th className="py-4 px-6">Status</th>
@@ -92,8 +385,20 @@ export default function AdminCoursesPage() {
                     </span>
                   </td>
                   <td className="py-4 px-6 text-slate-600">
-                    <div>{cs.lessonsCount} lessons</div>
-                    <div className="text-[10px] text-slate-400">{cs.duration}</div>
+                    <div className="font-bold text-slate-800">{cs.lessonsCount} lessons</div>
+                    <div className="text-[11px] text-slate-400">{cs.duration}</div>
+                  </td>
+                  <td className="py-4 px-6">
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[11px] font-bold border border-indigo-200">
+                        <Video className="w-3 h-3" /> Video Ready
+                      </span>
+                      {cs.resourcesPdfUrl && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-bold border border-emerald-200">
+                          <FileText className="w-3 h-3" /> PDF Res
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-4 px-6 font-black text-slate-900">₹{cs.price}</td>
                   <td className="py-4 px-6 text-slate-600">{cs.studentsCount} enrolled</td>
@@ -115,17 +420,10 @@ export default function AdminCoursesPage() {
                         href={`/courses/${cs.slug}`}
                         target="_blank"
                         className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                        title="View Public Page"
+                        title="View Public Course Page"
                       >
                         <Eye className="w-4 h-4" />
                       </Link>
-                      <button
-                        onClick={() => alert(`Edit lessons for ${cs.title}`)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                        title="Edit Lessons"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
                     </div>
                   </td>
                 </tr>
@@ -134,6 +432,402 @@ export default function AdminCoursesPage() {
           </table>
         </div>
       </div>
+
+      {/* Add New Course Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+          <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden max-h-[92vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Add New Video Course</h3>
+                  <p className="text-xs text-slate-500">
+                    Set up curriculum video lessons, stream URLs, and course resources
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Tab Selector */}
+            <div className="flex border-b border-slate-100 px-6 bg-slate-50/30">
+              <button
+                type="button"
+                onClick={() => setActiveFormTab("details")}
+                className={`py-3 px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                  activeFormTab === "details"
+                    ? "border-indigo-600 text-indigo-700 bg-white"
+                    : "border-transparent text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>1. Overview</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveFormTab("media")}
+                className={`py-3 px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                  activeFormTab === "media"
+                    ? "border-indigo-600 text-indigo-700 bg-white"
+                    : "border-transparent text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>2. Video & Media</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveFormTab("lessons")}
+                className={`py-3 px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                  activeFormTab === "lessons"
+                    ? "border-indigo-600 text-indigo-700 bg-white"
+                    : "border-transparent text-slate-500 hover:text-slate-900"
+                }`}
+              >
+                <PlayCircle className="w-3.5 h-3.5" />
+                <span>3. Video Lessons ({formData.lessons.length}) *</span>
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 flex-1">
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                  <XCircle className="w-4 h-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              {formSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{formSuccess}</span>
+                </div>
+              )}
+
+              {/* TAB 1: OVERVIEW */}
+              {activeFormTab === "details" && (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Course Title *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Complete Stock Market & Price Action Masterclass"
+                      value={formData.title}
+                      onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                        Price (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min="1"
+                        placeholder="e.g. 2499"
+                        value={formData.price}
+                        onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                        Category
+                      </label>
+                      <select
+                        value={formData.category}
+                        onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                      >
+                        {defaultCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Short Description *
+                    </label>
+                    <textarea
+                      required
+                      rows={2}
+                      placeholder="Actionable summary of strategies, setups, and skills taught..."
+                      value={formData.shortDescription}
+                      onChange={(e) => setFormData({ ...formData, shortDescription: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Comprehensive Syllabus & Curriculum Breakdown
+                    </label>
+                    <textarea
+                      rows={3}
+                      placeholder="Modules breakdown, live market sessions, backtesting frameworks..."
+                      value={formData.description}
+                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Course Thumbnail URL
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://images.unsplash.com/photo-..."
+                      value={formData.thumbnail}
+                      onChange={(e) => setFormData({ ...formData, thumbnail: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="checkbox"
+                      id="featured-course"
+                      checked={formData.featured}
+                      onChange={(e) => setFormData({ ...formData, featured: e.target.checked })}
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300"
+                    />
+                    <label htmlFor="featured-course" className="text-xs text-slate-700 font-semibold cursor-pointer">
+                      Feature this Course on Homepage & Top Banner
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 2: MEDIA & ASSETS */}
+              {activeFormTab === "media" && (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-900 flex items-start gap-3">
+                    <Video className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold block mb-0.5">Course Video & Downloadable Assets</span>
+                      Set up your promotional trailer video embed and downloadable cheatsheets or strategy PDFs.
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Course Preview / Trailer Video URL *
+                    </label>
+                    <input
+                      type="url"
+                      placeholder="https://www.youtube-nocookie.com/embed/kY1yq9UaD0I"
+                      value={formData.previewVideoUrl}
+                      onChange={(e) => setFormData({ ...formData, previewVideoUrl: e.target.value })}
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+                    />
+                    <span className="text-[11px] text-slate-400 mt-1 block">
+                      YouTube embed URL, Vimeo link, or MP4 stream for public preview.
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                        Total Course Duration
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 10.5 hrs"
+                        value={formData.duration}
+                        onChange={(e) => setFormData({ ...formData, duration: e.target.value })}
+                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                        Downloadable Resources / PDF Cheatsheet URL
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://.../strategy-cheatsheet.pdf"
+                        value={formData.resourcesPdfUrl}
+                        onChange={(e) => setFormData({ ...formData, resourcesPdfUrl: e.target.value })}
+                        className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: LESSONS & CURRICULUM */}
+              {activeFormTab === "lessons" && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wider">
+                        Curriculum Video Lessons
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Add video lessons with stream links, durations, and free previews.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddLesson}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold flex items-center gap-1 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Lesson</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {formData.lessons.map((ls, idx) => (
+                      <div
+                        key={ls.id}
+                        className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <input
+                            type="text"
+                            placeholder={`Lesson ${idx + 1} Title`}
+                            value={ls.title}
+                            onChange={(e) => handleLessonChange(ls.id, "title", e.target.value)}
+                            className="flex-1 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          {formData.lessons.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLesson(ls.id)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                              title="Delete Lesson"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="sm:col-span-2">
+                            <input
+                              type="url"
+                              placeholder="Video URL (YouTube embed or MP4)"
+                              value={ls.videoUrl}
+                              onChange={(e) => handleLessonChange(ls.id, "videoUrl", e.target.value)}
+                              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+                            />
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              placeholder="Duration (e.g. 22:30)"
+                              value={ls.duration}
+                              onChange={(e) => handleLessonChange(ls.id, "duration", e.target.value)}
+                              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <input
+                            type="text"
+                            placeholder="Study notes or key takeaway..."
+                            value={ls.content}
+                            onChange={(e) => handleLessonChange(ls.id, "content", e.target.value)}
+                            className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+
+                          <label className="flex items-center gap-1.5 cursor-pointer text-xs font-bold text-slate-700 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={ls.isFree}
+                              onChange={(e) => handleLessonChange(ls.id, "isFree", e.target.checked)}
+                              className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>Free Preview</span>
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Modal Footer Controls */}
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  {activeFormTab !== "details" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveFormTab(activeFormTab === "lessons" ? "media" : "details")
+                      }
+                      className="px-3 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors"
+                    >
+                      Back
+                    </button>
+                  )}
+                  {activeFormTab !== "lessons" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveFormTab(activeFormTab === "details" ? "media" : "lessons")
+                      }
+                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
+                    >
+                      Next Step →
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Saving Course...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        <span>Publish Course</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

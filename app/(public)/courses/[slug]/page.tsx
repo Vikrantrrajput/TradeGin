@@ -21,6 +21,7 @@ import {
   Layers,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
+import { processRazorpayCheckout } from "@/lib/razorpay-client";
 
 const courseDatabase: Record<string, any> = {
   "complete-stock-market-masterclass": {
@@ -116,6 +117,66 @@ const courseDatabase: Record<string, any> = {
       },
     ],
   },
+  "institutional-order-flow": {
+    id: "cs-3",
+    title: "Advanced Institutional Order Flow & Volume Profile",
+    slug: "institutional-order-flow",
+    shortDescription: "Track Footprint charts, Delta divergence, and Volume-at-Price to identify smart-money accumulation before explosive expansions.",
+    description: `Order flow is the ultimate truth of the market. Learn how to read Footprint charts, Volume Profile nodes, and cumulative volume delta to enter alongside institutions and anticipate big momentum shifts.`,
+    price: 3499,
+    originalPrice: 6999,
+    category: { name: "Order Flow", slug: "order-flow" },
+    featured: false,
+    rating: 4.96,
+    enrolledCount: 780,
+    duration: "11.0 hrs",
+    lessonsCount: 20,
+    whatYouWillLearn: [
+      "Deconstruct Volume Profile: POC, Value Area High and Value Area Low",
+      "Read Footprint charts to identify passive limit buyers absorption",
+      "Spot aggressive market buyer exhaustion at key daily swing extremes",
+      "Combine Footprint delta with VWAP bands for high-confidence scalps",
+    ],
+    curriculum: [
+      {
+        module: "Module 1: Auction Theory & Volume Distribution",
+        lessons: [
+          { title: "Volume Profile Essentials & POC Shifts", duration: "30 mins", isFree: true },
+          { title: "Understanding Value Area Acceptance vs Rejection", duration: "25 mins", isFree: false },
+        ],
+      },
+    ],
+  },
+  "systematic-trading-beginners": {
+    id: "cs-4",
+    title: "Algorithmic & Systematic Trading for Beginners",
+    slug: "systematic-trading-beginners",
+    shortDescription: "Learn how to backtest rules-based strategies in Python/TradingView, calculate drawdowns, and automate execution.",
+    description: `Remove emotion from your trading by adopting quantitative, rules-based trading systems. This course covers everything from backtesting strategies to managing portfolio drawdowns.`,
+    price: 2799,
+    originalPrice: 5499,
+    category: { name: "Algo Trading", slug: "algo-trading" },
+    featured: false,
+    rating: 4.9,
+    enrolledCount: 650,
+    duration: "8.5 hrs",
+    lessonsCount: 16,
+    whatYouWillLearn: [
+      "Formulate robust, non-overfit entry and exit trading rules",
+      "Backtest strategies across multiple years of historical tick data",
+      "Calculate Sharpe ratio, maximum drawdown, and profit factor",
+      "Automate trade execution alerts with webhook integrations",
+    ],
+    curriculum: [
+      {
+        module: "Module 1: Foundations of Quantitative Trading",
+        lessons: [
+          { title: "Introduction to Systematic Edge & Discretionary Flaws", duration: "20 mins", isFree: true },
+          { title: "Core Metrics: Expectancy, Win Rate & R-Multiple", duration: "30 mins", isFree: false },
+        ],
+      },
+    ],
+  },
 };
 
 export default function CourseDetailPage() {
@@ -129,8 +190,53 @@ export default function CourseDetailPage() {
   const [discount, setDiscount] = useState<number | null>(null);
   const [couponError, setCouponError] = useState("");
   const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null);
+  const [fetchedCourse, setFetchedCourse] = useState<any | null>(null);
 
-  const course = courseDatabase[slug] || {
+  // If slug is not in static courseDatabase, fetch from admin/dev-store courses API
+  useState(() => {
+    if (slug && !courseDatabase[slug]) {
+      fetch(`/api/courses?slug=${encodeURIComponent(slug)}`)
+        .then((res) => res.json())
+        .then((data) => {
+          const found = data.course || (data.courses && data.courses.find((c: any) => c.slug === slug || c.id === slug));
+          if (found) {
+              setFetchedCourse({
+                id: found.id,
+                title: found.title,
+                slug: found.slug,
+                shortDescription: found.shortDescription,
+                description: found.description || found.shortDescription,
+                price: Number(found.price),
+                originalPrice: Math.round(Number(found.price) * 1.5),
+                category: typeof found.category === "object" ? found.category : { name: found.category || "Technical Analysis", slug: "technical-analysis" },
+                featured: found.featured || false,
+                rating: 4.9,
+                enrolledCount: found.studentsCount || 100,
+                duration: found.duration || "8.0 hrs",
+                lessonsCount: found.lessonsCount || (found.lessons?.length || 12),
+                whatYouWillLearn: [
+                  "Professional charting frameworks and key setups",
+                  "Execution rules, stop loss calculation and risk management",
+                  "Complete trade plan with journal tracking",
+                ],
+                curriculum: [
+                  {
+                    module: "Module 1: Course Curriculum",
+                    lessons: (found.lessons || []).map((l: any, idx: number) => ({
+                      title: l.title || `Lesson ${idx + 1}`,
+                      duration: l.duration || "15 mins",
+                      isFree: idx === 0,
+                    })),
+                  },
+                ],
+              });
+            }
+          })
+          .catch(() => {});
+    }
+  });
+
+  const course = fetchedCourse || courseDatabase[slug] || {
     id: "cs-generic",
     title: slug ? slug.replace(/-/g, " ").toUpperCase() : "Video Course",
     slug: slug,
@@ -192,29 +298,24 @@ export default function CourseDetailPage() {
       return;
     }
     setLoading(true);
-    try {
-      const res = await fetch("/api/checkout/create-session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productId: course.id,
-          productType: "COURSE",
-          couponCode: discount ? couponCode : undefined,
-        }),
-      });
-      const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else if (data.freePurchase) {
-        router.push("/dashboard/library");
-      } else {
-        alert(data.error || "Unable to initiate checkout");
-      }
-    } catch {
-      alert("Payment gateway error. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    await processRazorpayCheckout({
+      productId: course.id,
+      productType: "COURSE",
+      couponCode: discount ? couponCode : undefined,
+      productTitle: course.title,
+      productPrice: course.price,
+      productSlug: course.slug,
+      onSuccess: (redirectUrl) => {
+        router.push(redirectUrl);
+      },
+      onError: (errMessage) => {
+        alert(errMessage);
+        setLoading(false);
+      },
+      onClose: () => {
+        setLoading(false);
+      },
+    });
   };
 
   return (

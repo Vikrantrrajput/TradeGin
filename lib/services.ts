@@ -18,21 +18,22 @@ export async function getSettingNumber(key: string, defaultValue: number): Promi
 }
 
 export async function getReferralSettings() {
-  const [ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypesRaw] =
+  const [ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypesRaw, commissionPercent] =
     await Promise.all([
       getSettingNumber("ebook_referral_amount", 100),
-      getSettingNumber("course_referral_amount", 200),
+      getSettingNumber("course_referral_amount", 1000),
       getSettingNumber("referral_reward_amount", 100),
-      getSettingNumber("min_withdrawal_amount", 500),
-      getSetting("referral_eligible_types", '["EBOOK"]'),
+      getSettingNumber("min_withdrawal_amount", 200),
+      getSetting("referral_eligible_types", '["EBOOK", "COURSE"]'),
+      getSettingNumber("referral_commission_percent", 10),
     ]);
 
-  let eligibleTypes: string[] = ["EBOOK"];
+  let eligibleTypes: string[] = ["EBOOK", "COURSE"];
   try {
     eligibleTypes = JSON.parse(eligibleTypesRaw);
   } catch {}
 
-  return { ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypes };
+  return { ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypes, commissionPercent };
 }
 
 // ============================================================
@@ -54,13 +55,15 @@ export async function creditEarnings(
   userId: string,
   amount: number,
   description: string,
-  referenceId?: string
+  referenceId?: string,
+  tx?: any
 ) {
-  return prisma.earningsLedger.create({
+  const client = tx || prisma;
+  return client.earningsLedger.create({
     data: {
       userId,
       type: LedgerType.CREDIT,
-      amount: new Decimal(amount),
+      amount: new Decimal(Math.abs(amount)),
       description,
       referenceId,
     },
@@ -71,13 +74,15 @@ export async function debitEarnings(
   userId: string,
   amount: number,
   description: string,
-  referenceId?: string
+  referenceId?: string,
+  tx?: any
 ) {
-  return prisma.earningsLedger.create({
+  const client = tx || prisma;
+  return client.earningsLedger.create({
     data: {
       userId,
       type: LedgerType.DEBIT,
-      amount: new Decimal(-amount), // stored as negative
+      amount: new Decimal(-Math.abs(amount)), // stored as negative
       description,
       referenceId,
     },
@@ -117,106 +122,150 @@ export async function processReferralReward(
   buyerId: string,
   purchaseId: string,
   productType: "EBOOK" | "COURSE",
-  finalPrice: number
+  finalPrice: number,
+  externalTx?: any
 ) {
   // Skip if free purchase
   if (finalPrice <= 0) return;
 
-  const buyer = await prisma.user.findUnique({
-    where: { id: buyerId },
-    select: { referredById: true, name: true },
-  });
+  const executeReward = async (tx: any) => {
+    const buyer = await tx.user.findUnique({
+      where: { id: buyerId },
+      select: { referredById: true, name: true },
+    });
 
-  if (!buyer?.referredById) return;
+    if (!buyer?.referredById) return;
 
-  const settings = await getReferralSettings();
+    // Prevent self-referral
+    if (buyer.referredById === buyerId) return;
 
-  // Check if this product type is eligible
-  if (!settings.eligibleTypes.includes(productType)) return;
+    const settings = await getReferralSettings();
 
-  // Prevent self-referral
-  if (buyer.referredById === buyerId) return;
+    // Check if this product type is eligible
+    if (!settings.eligibleTypes.includes(productType)) return;
 
-  // Check if referred user already generated a reward (one-time per referred user)
-  const existingReferral = await prisma.referral.findUnique({
-    where: { referredUserId: buyerId },
-  });
-
-  if (existingReferral?.status === ReferralStatus.REWARDED) return;
-
-  // Get referrer
-  const referrer = await prisma.user.findUnique({
-    where: { id: buyer.referredById },
-    select: { id: true, name: true },
-  });
-  if (!referrer) return;
-
-  // Determine reward amount (check product-level override, then category, then type, then global)
-  let rewardAmount = productType === "EBOOK" ? settings.ebookAmount : settings.courseAmount;
-
-  // Check product-level override
-  const eligibility = await prisma.referralEligibility.findUnique({
-    where: { productId: purchaseId }, // will check by product later — simplified
-  });
-  if (eligibility?.rewardOverride) {
-    rewardAmount = Number(eligibility.rewardOverride);
-  }
-
-  // Create or update referral record
-  if (existingReferral) {
-    await prisma.referral.update({
+    // Check if referred user already generated a reward (one-time per referred user)
+    const existingReferral = await tx.referral.findUnique({
       where: { referredUserId: buyerId },
-      data: {
-        purchaseId,
-        rewardAmount: new Decimal(rewardAmount),
-        status: ReferralStatus.REWARDED,
-        rewardedAt: new Date(),
+    });
+
+    if (existingReferral?.status === ReferralStatus.REWARDED) return;
+
+    // Duplicate guard: check if ledger entry for this purchase already exists
+    const existingCredit = await tx.earningsLedger.findFirst({
+      where: {
+        referenceId: purchaseId,
+        type: LedgerType.CREDIT,
       },
     });
-  } else {
-    await prisma.referral.create({
+    if (existingCredit) return;
+
+    // Get referrer
+    const referrer = await tx.user.findUnique({
+      where: { id: buyer.referredById },
+      select: { id: true, name: true },
+    });
+    if (!referrer) return;
+
+    // Determine reward amount: commission percent (default 10%)
+    const percent = settings.commissionPercent || 10;
+    let rewardAmount = Math.max(0, Math.round((finalPrice * percent) / 100));
+
+    // Check product-level override
+    try {
+      const purchaseRecord = await tx.purchase.findUnique({
+        where: { id: purchaseId },
+        select: { productId: true },
+      });
+      if (purchaseRecord?.productId) {
+        const eligibility = await tx.referralEligibility.findUnique({
+          where: { productId: purchaseRecord.productId },
+        });
+        if (eligibility?.rewardOverride) {
+          rewardAmount = Number(eligibility.rewardOverride);
+        }
+      }
+    } catch {}
+
+    if (rewardAmount <= 0) return;
+
+    // Create or update referral record atomically
+    if (existingReferral) {
+      await tx.referral.update({
+        where: { id: existingReferral.id },
+        data: {
+          purchaseId,
+          rewardAmount: new Decimal(rewardAmount),
+          status: ReferralStatus.REWARDED,
+          rewardedAt: new Date(),
+        },
+      });
+    } else {
+      await tx.referral.create({
+        data: {
+          referrerId: referrer.id,
+          referredUserId: buyerId,
+          purchaseId,
+          rewardAmount: new Decimal(rewardAmount),
+          status: ReferralStatus.REWARDED,
+          rewardedAt: new Date(),
+        },
+      });
+    }
+
+    // Credit referrer's earnings ledger
+    await creditEarnings(
+      referrer.id,
+      rewardAmount,
+      `Referral reward from ${buyer.name}'s first eligible purchase`,
+      purchaseId,
+      tx
+    );
+
+    // Notify referrer
+    await tx.notification.create({
       data: {
-        referrerId: referrer.id,
-        referredUserId: buyerId,
-        purchaseId,
-        rewardAmount: new Decimal(rewardAmount),
-        status: ReferralStatus.REWARDED,
-        rewardedAt: new Date(),
+        userId: referrer.id,
+        title: "Referral Reward Credited! 💰",
+        message: `You earned ₹${rewardAmount} because ${buyer.name} completed their first eligible purchase!`,
+        type: NotificationType.REFERRAL,
       },
+    });
+  };
+
+  if (externalTx) {
+    await executeReward(externalTx);
+  } else {
+    await prisma.$transaction(async (tx) => {
+      await executeReward(tx);
     });
   }
-
-  // Credit referrer's earnings ledger
-  await creditEarnings(
-    referrer.id,
-    rewardAmount,
-    `Referral reward from ${buyer.name}'s first eligible purchase`,
-    purchaseId
-  );
-
-  // Notify referrer
-  await createNotification({
-    userId: referrer.id,
-    title: "Referral Reward Credited! 💰",
-    message: `You earned ₹${rewardAmount} because ${buyer.name} completed their first eligible purchase!`,
-    type: NotificationType.REFERRAL,
-  });
 }
 
-export async function reverseReferralReward(purchaseId: string) {
-  const referral = await prisma.referral.findUnique({
-    where: { purchaseId },
-    include: {
-      referrer: { select: { id: true, name: true } },
-      referredUser: { select: { name: true } },
-    },
-  });
+export async function reverseReferralReward(purchaseId: string, externalTx?: any) {
+  const executeReversal = async (tx: any) => {
+    const referral = await tx.referral.findUnique({
+      where: { purchaseId },
+      include: {
+        referrer: { select: { id: true, name: true } },
+        referredUser: { select: { name: true } },
+      },
+    });
 
-  if (!referral || referral.status !== ReferralStatus.REWARDED) return;
+    if (!referral || referral.status !== ReferralStatus.REWARDED) return;
 
-  const rewardAmount = Number(referral.rewardAmount);
+    // Duplicate check: ensure we haven't already reversed this purchase
+    const existingReversal = await tx.earningsLedger.findFirst({
+      where: {
+        referenceId: purchaseId,
+        type: LedgerType.CREDIT_REVERSAL,
+      },
+    });
+    if (existingReversal) return;
 
-  await prisma.$transaction(async (tx) => {
+    const rewardAmount = Number(referral.rewardAmount);
+    if (rewardAmount <= 0) return;
+
     // Mark referral as reversed
     await tx.referral.update({
       where: { id: referral.id },
@@ -236,30 +285,167 @@ export async function reverseReferralReward(purchaseId: string) {
         referenceId: purchaseId,
       },
     });
-  });
 
-  // Notify referrer
-  await createNotification({
-    userId: referral.referrerId,
-    title: "Referral Reward Reversed ⚠️",
-    message: `₹${rewardAmount} referral commission was reversed due to a refund by ${referral.referredUser.name}.`,
-    type: NotificationType.REFERRAL,
-  });
+    // Notify referrer
+    await tx.notification.create({
+      data: {
+        userId: referral.referrerId,
+        title: "Referral Reward Reversed ⚠️",
+        message: `₹${rewardAmount} referral commission was reversed due to a refund by ${referral.referredUser.name}.`,
+        type: NotificationType.REFERRAL,
+      },
+    });
+  };
+
+  if (externalTx) {
+    await executeReversal(externalTx);
+  } else {
+    await prisma.$transaction(async (tx) => {
+      await executeReversal(tx);
+    });
+  }
 }
 
 // ============================================================
 // PURCHASE HELPERS
 // ============================================================
 
-export async function hasPurchased(userId: string, productId: string): Promise<boolean> {
-  const purchase = await prisma.purchase.findFirst({
-    where: {
-      userId,
-      productId,
-      paymentStatus: "PAID",
-    },
-  });
-  return !!purchase;
+export async function hasPurchased(
+  userId: string,
+  productIdOrSlug: string
+): Promise<boolean> {
+  if (!userId || !productIdOrSlug) return false;
+
+  try {
+    // 1. Direct match in Prisma by productId
+    const directPurchase = await prisma.purchase.findFirst({
+      where: {
+        userId,
+        paymentStatus: "PAID",
+        productId: productIdOrSlug,
+      },
+    });
+    if (directPurchase) return true;
+
+    // 2. Resolve Course or Ebook to cross-match id and slug
+    const [course, ebook] = await Promise.all([
+      prisma.course.findFirst({
+        where: { OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }] },
+        select: { id: true, slug: true },
+      }),
+      prisma.ebook.findFirst({
+        where: { OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }] },
+        select: { id: true, slug: true },
+      }),
+    ]);
+
+    const targetProductIds: string[] = [];
+    if (course) {
+      targetProductIds.push(course.id, course.slug);
+    }
+    if (ebook) {
+      targetProductIds.push(ebook.id, ebook.slug);
+    }
+
+    if (targetProductIds.length > 0) {
+      const resolvedPurchase = await prisma.purchase.findFirst({
+        where: {
+          userId,
+          productId: { in: targetProductIds },
+          paymentStatus: "PAID",
+        },
+      });
+      if (resolvedPurchase) return true;
+    }
+  } catch {}
+
+  // In non-production, check local dev-store
+  if (process.env.NODE_ENV !== "production") {
+    try {
+      const { hasUserPurchased } = await import("@/lib/dev-store");
+      if (hasUserPurchased(userId, productIdOrSlug)) return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+export async function checkProductEntitlement({
+  userId,
+  productIdOrSlug,
+  productType,
+  userRole,
+}: {
+  userId?: string | null;
+  productIdOrSlug: string;
+  productType: "COURSE" | "EBOOK";
+  userRole?: string | null;
+}): Promise<{ hasAccess: boolean; reason?: string; isFree?: boolean }> {
+  // 1. Session check: Anonymous users have no access to protected content
+  if (!userId) {
+    return { hasAccess: false, reason: "UNAUTHENTICATED" };
+  }
+
+  // 2. Admin privilege: platform admins can review content for compliance and moderation
+  if (userRole === "ADMIN") {
+    return { hasAccess: true, reason: "ADMIN_OVERRIDE" };
+  }
+
+  // 3. Check for explicitly free products in PostgreSQL (Must be active === true and price <= 0)
+  try {
+    if (productType === "COURSE") {
+      const course = await prisma.course.findFirst({
+        where: {
+          OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }],
+          active: true,
+        },
+        select: { id: true, slug: true, price: true, active: true },
+      });
+      if (course && course.active === true && Number(course.price) <= 0) {
+        return { hasAccess: true, isFree: true, reason: "FREE_PRODUCT" };
+      }
+    } else if (productType === "EBOOK") {
+      const ebook = await prisma.ebook.findFirst({
+        where: {
+          OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }],
+          active: true,
+        },
+        select: { id: true, slug: true, price: true, active: true },
+      });
+      if (ebook && ebook.active === true && Number(ebook.price) <= 0) {
+        return { hasAccess: true, isFree: true, reason: "FREE_PRODUCT" };
+      }
+    }
+  } catch {}
+
+  // 4. In non-production, check for free dev products (Must be active !== false and price <= 0)
+  if (process.env.NODE_ENV !== "production") {
+    try {
+      const { getDevCourseById, getDevCourseBySlug, getDevEbookById, getDevEbookBySlug } =
+        await import("@/lib/dev-store");
+      if (productType === "COURSE") {
+        const devC = getDevCourseById(productIdOrSlug) || getDevCourseBySlug(productIdOrSlug);
+        if (devC && devC.active !== false && Number(devC.price) <= 0) {
+          return { hasAccess: true, isFree: true, reason: "FREE_PRODUCT" };
+        }
+      } else {
+        const devEb = getDevEbookById(productIdOrSlug) || getDevEbookBySlug(productIdOrSlug);
+        if (devEb && devEb.active !== false && Number(devEb.price) <= 0) {
+          return { hasAccess: true, isFree: true, reason: "FREE_PRODUCT" };
+        }
+      }
+    } catch {}
+  }
+
+  // 5. Verify durable paid purchase
+  const purchased = await hasPurchased(userId, productIdOrSlug);
+  if (purchased) {
+    return { hasAccess: true, reason: "VERIFIED_PURCHASE" };
+  }
+
+  return { hasAccess: false, reason: "NOT_ENROLLED" };
 }
 
 // ============================================================
@@ -299,45 +485,67 @@ export async function requestWithdrawal(
   amount: number,
   upiId: string
 ): Promise<{ success: boolean; error?: string; withdrawal?: any }> {
-  const balance = await getUserAvailableBalance(userId);
   const minAmount = await getSettingNumber("min_withdrawal_amount", 500);
 
   if (amount < minAmount) {
     return { success: false, error: `Minimum withdrawal amount is ₹${minAmount}` };
   }
 
-  if (amount > balance) {
-    return { success: false, error: `Insufficient balance. Available: ₹${balance}` };
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      // 1. Pessimistic row-level lock on User record to serialize concurrent withdrawal attempts for this user
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+
+      // 2. Compute available balance inside transaction under exclusive lock
+      const ledgerSum = await tx.earningsLedger.aggregate({
+        where: { userId },
+        _sum: {
+          amount: true,
+        },
+      });
+      const currentBalance = Number(ledgerSum._sum.amount ?? 0);
+
+      if (amount > currentBalance) {
+        throw new Error(`INSUFFICIENT_BALANCE: Available: ₹${currentBalance}`);
+      }
+
+      // 3. Create pending withdrawal record
+      const withdrawal = await tx.withdrawal.create({
+        data: {
+          userId,
+          amount: new Decimal(amount),
+          upiId,
+          status: WithdrawalStatus.PENDING,
+        },
+      });
+
+      // 4. Create signed debit ledger entry (negative)
+      const debit = await tx.earningsLedger.create({
+        data: {
+          userId,
+          type: LedgerType.DEBIT,
+          amount: new Decimal(-Math.abs(amount)),
+          description: `Withdrawal request #${withdrawal.id} to ${upiId}`,
+          referenceId: withdrawal.id,
+        },
+      });
+
+      // 5. Link ledger debit to withdrawal
+      await tx.withdrawal.update({
+        where: { id: withdrawal.id },
+        data: { ledgerDebitId: debit.id },
+      });
+
+      return withdrawal;
+    });
+
+    return { success: true, withdrawal: result };
+  } catch (err: any) {
+    if (err.message && err.message.includes("INSUFFICIENT_BALANCE:")) {
+      const msg = err.message.split("INSUFFICIENT_BALANCE:")[1].trim();
+      return { success: false, error: `Insufficient balance. ${msg}` };
+    }
+    throw err;
   }
-
-  const result = await prisma.$transaction(async (tx) => {
-    const withdrawal = await tx.withdrawal.create({
-      data: {
-        userId,
-        amount: new Decimal(amount),
-        upiId,
-        status: WithdrawalStatus.PENDING,
-      },
-    });
-
-    const debit = await tx.earningsLedger.create({
-      data: {
-        userId,
-        type: LedgerType.DEBIT,
-        amount: new Decimal(-amount),
-        description: `Withdrawal request #${withdrawal.id} to ${upiId}`,
-        referenceId: withdrawal.id,
-      },
-    });
-
-    await tx.withdrawal.update({
-      where: { id: withdrawal.id },
-      data: { ledgerDebitId: debit.id },
-    });
-
-    return withdrawal;
-  });
-
-  return { success: true, withdrawal: result };
 }
 

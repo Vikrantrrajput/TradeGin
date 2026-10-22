@@ -18,14 +18,17 @@ import {
   Menu,
   X,
   LogOut,
+  Share2,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 
 const adminNavItems = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+  { href: "/admin/users", label: "Users & Profiles", icon: Users },
   { href: "/admin/ebooks", label: "eBooks Management", icon: BookOpen },
   { href: "/admin/courses", label: "Courses Management", icon: GraduationCap },
   { href: "/admin/orders", label: "Orders & Transactions", icon: ShoppingBag },
+  { href: "/admin/referrals", label: "Referral Engine", icon: Share2 },
   { href: "/admin/withdrawals", label: "UPI Withdrawals", icon: ArrowDownToLine },
   { href: "/admin/coupons", label: "Discount Coupons", icon: Tag },
   { href: "/admin/settings", label: "Platform Settings", icon: Settings },

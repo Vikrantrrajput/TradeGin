@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getDevUserByEmail, createDevUser, getDevUserByReferralCode } from "@/lib/dev-store";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import crypto from "crypto";
@@ -30,84 +31,137 @@ export async function POST(req: NextRequest) {
     const { name, email, password, referralCode } = parsed.data;
     const normalizedEmail = email.toLowerCase().trim();
 
-    // Check if user already exists
-    const existingUser = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-    });
-
-    if (existingUser) {
+    // Check dev store for existing user
+    const devExisting = getDevUserByEmail(normalizedEmail);
+    if (devExisting) {
       return NextResponse.json(
         { error: "An account with this email already exists" },
         { status: 409 }
       );
     }
 
-    // Check referrer if code provided
+    // Try PostgreSQL via Prisma
+    let dbAvailable = false;
+    try {
+      const existingUser = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+
+      if (existingUser) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
+
+      dbAvailable = true;
+
+      // Check referrer if code provided
+      let referrerId: string | null = null;
+      if (referralCode) {
+        const referrer = await prisma.user.findUnique({
+          where: { referralCode: referralCode.toUpperCase().trim() },
+          select: { id: true },
+        });
+        if (referrer) {
+          referrerId = referrer.id;
+        }
+      }
+
+      // Generate unique referral code for this new user
+      let userReferralCode = generateReferralCode();
+      let isCodeUnique = false;
+      let attempts = 0;
+      while (!isCodeUnique && attempts < 5) {
+        const existing = await prisma.user.findUnique({
+          where: { referralCode: userReferralCode },
+        });
+        if (!existing) {
+          isCodeUnique = true;
+        } else {
+          userReferralCode = generateReferralCode();
+          attempts++;
+        }
+      }
+
+      // Hash password
+      const passwordHash = await bcrypt.hash(password, 12);
+
+      // Create user
+      const newUser = await prisma.user.create({
+        data: {
+          name,
+          email: normalizedEmail,
+          passwordHash,
+          referralCode: userReferralCode,
+          referredById: referrerId,
+        },
+      });
+
+      // If referred by someone, create Referral record
+      if (referrerId) {
+        try {
+          await prisma.referral.create({
+            data: {
+              referrerId,
+              referredUserId: newUser.id,
+              status: "PENDING",
+              rewardAmount: 0,
+            },
+          });
+        } catch (err) {
+          console.error("Error creating referral record:", err);
+        }
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          user: {
+            id: newUser.id,
+            name: newUser.name,
+            email: newUser.email,
+            referralCode: newUser.referralCode,
+          },
+        },
+        { status: 201 }
+      );
+    } catch (dbError) {
+      console.warn(
+        "PostgreSQL database unavailable or unreachable. Falling back to local development store for registration:",
+        dbError instanceof Error ? dbError.message : dbError
+      );
+    }
+
+    // Fallback: Save to Local Dev Store when DB is offline
     let referrerId: string | null = null;
     if (referralCode) {
-      const referrer = await prisma.user.findUnique({
-        where: { referralCode: referralCode.toUpperCase().trim() },
-        select: { id: true },
-      });
-      if (referrer) {
-        referrerId = referrer.id;
+      const refUser = getDevUserByReferralCode(referralCode);
+      if (refUser) {
+        referrerId = refUser.id;
       }
     }
 
-    // Generate unique referral code for this new user
-    let userReferralCode = generateReferralCode();
-    let isCodeUnique = false;
-    let attempts = 0;
-    while (!isCodeUnique && attempts < 5) {
-      const existing = await prisma.user.findUnique({
-        where: { referralCode: userReferralCode },
-      });
-      if (!existing) {
-        isCodeUnique = true;
-      } else {
-        userReferralCode = generateReferralCode();
-        attempts++;
-      }
-    }
-
-    // Hash password
+    const userReferralCode = generateReferralCode();
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // Create user
-    const newUser = await prisma.user.create({
-      data: {
-        name,
-        email: normalizedEmail,
-        passwordHash,
-        referralCode: userReferralCode,
-        referredById: referrerId,
-      },
+    const newDevUser = createDevUser({
+      name,
+      email: normalizedEmail,
+      passwordHash,
+      referralCode: userReferralCode,
+      referredById: referrerId,
+      role: "USER",
     });
-
-    // If referred by someone, create Referral record
-    if (referrerId) {
-      try {
-        await prisma.referral.create({
-          data: {
-            referrerId,
-            referredUserId: newUser.id,
-            status: "PENDING",
-            rewardAmount: 0,
-          },
-        });
-      } catch (err) {
-        console.error("Error creating referral record:", err);
-      }
-    }
 
     return NextResponse.json(
       {
         success: true,
         user: {
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-          referralCode: newUser.referralCode,
+          id: newDevUser.id,
+          name: newDevUser.name,
+          email: newDevUser.email,
+          referralCode: newDevUser.referralCode,
         },
       },
       { status: 201 }
@@ -115,7 +169,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Registration error:", error);
     return NextResponse.json(
-      { error: "Registration failed. Please try again later." },
+      { error: "Registration failed. Please check your details and try again." },
       { status: 500 }
     );
   }

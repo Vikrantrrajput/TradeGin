@@ -137,9 +137,9 @@ async function main() {
       categoryId: catTechnical.id,
       lessons: {
         create: [
-          { lessonOrder: 1, title: "Market Structure & Auction Theory Foundations", duration: "18:45", isFree: true, videoUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
-          { lessonOrder: 2, title: "Anatomy of Price Delivery: Bids, Asks & Slippage", duration: "24:10", isFree: true, videoUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
-          { lessonOrder: 3, title: "Candlestick Geometry: Wicks vs Real Bodies", duration: "22:15", isFree: false, videoUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" },
+          { lessonOrder: 1, title: "Market Structure & Auction Theory Foundations", duration: "18:45", isFree: true, videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I" },
+          { lessonOrder: 2, title: "Anatomy of Price Delivery: Bids, Asks & Slippage", duration: "24:10", isFree: true, videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I" },
+          { lessonOrder: 3, title: "Candlestick Geometry: Wicks vs Real Bodies", duration: "22:15", isFree: false, videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I" },
         ],
       },
     },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -37,6 +37,31 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const { data: session } = useSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number>(0);
+
+  useEffect(() => {
+    async function loadWalletBalance() {
+      try {
+        const res = await fetch("/api/user/referrals");
+
+        if (!res.ok) {
+          throw new Error("Failed to load wallet balance");
+        }
+
+        const data = await res.json();
+        const balance = data?.stats?.availableBalance;
+
+        if (typeof balance === "number" && Number.isFinite(balance)) {
+          setWalletBalance(balance);
+        }
+      } catch (error) {
+        console.error("Failed to load wallet balance:", error);
+      }
+    }
+
+    loadWalletBalance();
+  }, []);
+
 
   const isActive = (item: (typeof navItems)[0]) => {
     if (item.exact) return pathname === item.href;
@@ -64,9 +89,8 @@ export default function DashboardLayout({
 
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${
-          mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div>
           {/* Brand */}
@@ -114,11 +138,10 @@ export default function DashboardLayout({
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                    active
-                      ? "bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20"
-                      : "text-slate-400 hover:text-white hover:bg-slate-900"
-                  }`}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${active
+                    ? "bg-emerald-500 text-slate-950 font-bold shadow-md shadow-emerald-500/20"
+                    : "text-slate-400 hover:text-white hover:bg-slate-900"
+                    }`}
                 >
                   <Icon className={`w-4 h-4 ${active ? "text-slate-950" : "text-slate-400"}`} />
                   <span>{item.label}</span>
@@ -172,7 +195,9 @@ export default function DashboardLayout({
               className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold hover:bg-emerald-100 transition-colors"
             >
               <Wallet className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Wallet: ₹400</span>
+              <span>
+                Wallet: ₹{walletBalance.toLocaleString("en-IN")}
+              </span>
             </Link>
 
             <Link

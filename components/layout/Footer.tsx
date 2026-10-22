@@ -5,6 +5,7 @@ const footerLinks = {
   platform: [
     { href: "/ebooks", label: "eBooks" },
     { href: "/courses", label: "Courses" },
+    { href: "/strategies", label: "Strategies" },
     { href: "/about", label: "About Us" },
     { href: "/blog", label: "Blog" },
   ],

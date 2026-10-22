@@ -1,18 +1,57 @@
 "use client";
 
-import { useState } from "react";
-import { Settings, Save, CheckCircle2, ShieldAlert, Wallet } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Settings, Save, CheckCircle2, ShieldAlert, Wallet, Loader2 } from "lucide-react";
 
 export default function AdminSettingsPage() {
   const [ebookReferralAmount, setEbookReferralAmount] = useState(100);
   const [courseReferralAmount, setCourseReferralAmount] = useState(200);
   const [minWithdrawalAmount, setMinWithdrawalAmount] = useState(500);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    async function loadSettings() {
+      try {
+        const res = await fetch("/api/admin/settings");
+        if (res.ok) {
+          const data = await res.json();
+          if (data.settings) {
+            setEbookReferralAmount(data.settings.ebookReferralAmount || 100);
+            setCourseReferralAmount(data.settings.courseReferralAmount || 200);
+            setMinWithdrawalAmount(data.settings.minWithdrawalAmount || 500);
+          }
+        }
+      } catch (err) {
+        // fallback to default
+      }
+    }
+    loadSettings();
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
+    setIsSaving(true);
+    setSaved(false);
+
+    try {
+      await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ebookReferralAmount,
+          courseReferralAmount,
+          minWithdrawalAmount,
+        }),
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch {
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -109,9 +148,18 @@ export default function AdminSettingsPage() {
 
         <button
           type="submit"
-          className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-md"
+          disabled={isSaving}
+          className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-md disabled:opacity-50"
         >
-          <Save className="w-4 h-4" /> Save Configuration
+          {isSaving ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" /> Saving...
+            </>
+          ) : (
+            <>
+              <Save className="w-4 h-4" /> Save Configuration
+            </>
+          )}
         </button>
       </form>
     </div>

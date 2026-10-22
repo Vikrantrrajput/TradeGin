@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -21,6 +21,32 @@ import { useSession } from "next-auth/react";
 export default function DashboardOverviewPage() {
   const { data: session } = useSession();
   const [copied, setCopied] = useState(false);
+
+  const [walletBalance, setWalletBalance] = useState<number>(0);
+
+  useEffect(() => {
+    async function loadWalletBalance() {
+      try {
+        const res = await fetch("/api/user/referrals");
+
+        if (!res.ok) {
+          throw new Error("Failed to load wallet balance");
+        }
+
+        const data = await res.json();
+        const balance = data?.stats?.availableBalance;
+
+        if (typeof balance === "number" && Number.isFinite(balance)) {
+          setWalletBalance(balance);
+        }
+      } catch (error) {
+        console.error("Failed to load wallet balance:", error);
+      }
+    }
+
+    loadWalletBalance();
+  }, []);
+
 
   const referralCode = session?.user?.referralCode || "TG7F9A2";
   const referralLink = `${typeof window !== "undefined" ? window.location.origin : "https://tradegin.in"}/signup?ref=${referralCode}`;
@@ -68,7 +94,9 @@ export default function DashboardOverviewPage() {
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">₹400</div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">
+              ₹{walletBalance.toLocaleString("en-IN")}
+            </div>
             <div className="text-[11px] text-slate-500 mt-1">Min. ₹500 for UPI payout</div>
           </div>
           <Link

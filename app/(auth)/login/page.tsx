@@ -4,7 +4,7 @@ import { useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff, ShieldCheck, User } from "lucide-react";
+import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff } from "lucide-react";
 
 function LoginForm() {
   const router = useRouter();
@@ -48,18 +48,6 @@ function LoginForm() {
     }
   };
 
-  const fillAdmin = () => {
-    setEmail("admin@tradegin.in");
-    setPassword("Admin@12345");
-    setError("");
-  };
-
-  const fillStudent = () => {
-    setEmail("student@tradegin.in");
-    setPassword("Student@12345");
-    setError("");
-  };
-
   return (
     <div className="bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xl">
       <div className="mb-6">
@@ -69,31 +57,6 @@ function LoginForm() {
         <p className="text-slate-600 text-sm mt-1.5">
           Sign in to access your TradeGin library and dashboard.
         </p>
-      </div>
-
-      {/* Demo Quick Fill Shortcuts */}
-      <div className="mb-6 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
-        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
-          ⚡ 1-Click Demo Accounts:
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={fillAdmin}
-            className="flex-1 py-1.5 px-2.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 text-xs font-bold border border-amber-500/30 flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-            <span>Admin</span>
-          </button>
-          <button
-            type="button"
-            onClick={fillStudent}
-            className="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 text-xs font-bold border border-emerald-500/30 flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <User className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Student</span>
-          </button>
-        </div>
       </div>
 
       {error && (

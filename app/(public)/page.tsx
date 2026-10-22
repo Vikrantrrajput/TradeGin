@@ -17,6 +17,65 @@ import {
 } from "lucide-react";
 import { EbookCard } from "@/components/products/EbookCard";
 import { CourseCard } from "@/components/products/CourseCard";
+import { StrategyCard } from "@/components/products/StrategyCard";
+import { MarketPulseTicker } from "@/components/layout/MarketPulseTicker";
+
+const featuredStrategies = [
+  {
+    id: "strat-1",
+    title: "CPR Intraday Bounce & Virgin CPR Scalp",
+    slug: "cpr-intraday-bounce",
+    category: "Intraday Index",
+    timeframe: "5m / 15m",
+    winRate: "72%",
+    riskReward: "1 : 2.2",
+    market: "Nifty & Bank Nifty",
+    difficulty: "Beginner" as const,
+    indicatorBadge: "Pivot Points & 20 EMA",
+    description: "High-probability intraday mean-reversion setup off virgin Central Pivot Range and 20 EMA confluence.",
+    rules: [
+      "Check Daily CPR width: Narrow CPR denotes directional expansion.",
+      "Wait for 5m candle closing back inside the CPR boundary.",
+      "Target opposite CPR boundary or R1/S1 with defined risk.",
+    ],
+  },
+  {
+    id: "strat-2",
+    title: "Smart Money Liquidity Sweep & Fair Value Gap",
+    slug: "smart-money-liquidity-sweep",
+    category: "Price Action",
+    timeframe: "15m",
+    winRate: "69%",
+    riskReward: "1 : 3.0",
+    market: "Index & Liquid Stocks",
+    difficulty: "Advanced" as const,
+    indicatorBadge: "Order Flow & FVG",
+    description: "Enter alongside institutional liquidity sweeps that trap retail breakout buyers above previous day highs.",
+    rules: [
+      "Identify liquidity pool above swing highs or equal highs.",
+      "Observe rapid wick sweep that promptly closes back inside previous range.",
+      "Enter on retest of 15m Fair Value Gap targeting opposite liquidity.",
+    ],
+  },
+  {
+    id: "strat-3",
+    title: "9:20 AM Bank Nifty Delta-Neutral Hedged Straddle",
+    slug: "920-bank-nifty-straddle",
+    category: "Options Selling",
+    timeframe: "Intraday",
+    winRate: "75%",
+    riskReward: "1 : 1.6",
+    market: "Bank Nifty Options",
+    difficulty: "Intermediate" as const,
+    indicatorBadge: "Theta Decay System",
+    description: "Captures morning Implied Volatility crush and intraday Theta decay with algorithmic stop-loss protection.",
+    rules: [
+      "Execute at 09:20 AM: Sell 1 ATM CE and 1 ATM PE.",
+      "Place individual stop-loss at 25% of entry premium.",
+      "Trail the winning leg or close by 3:15 PM.",
+    ],
+  },
+];
 
 // Mock/Featured items for homepage display (with fallback data if DB empty)
 const featuredEbooks = [
@@ -77,45 +136,14 @@ const featuredCourses = [
   },
 ];
 
-const tickerItems = [
-  { symbol: "NIFTY 50", value: "24,850.30", change: "+0.65%", positive: true },
-  { symbol: "BANK NIFTY", value: "52,430.15", change: "+0.82%", positive: true },
-  { symbol: "FINNIFTY", value: "23,610.80", change: "-0.15%", positive: false },
-  { symbol: "INDIA VIX", value: "13.25", change: "-2.40%", positive: false },
-  { symbol: "SENSEX", value: "81,224.75", change: "+0.58%", positive: true },
-];
-
 export default function HomePage() {
   return (
     <div className="flex flex-col min-h-screen">
-      {/* Ticker Bar */}
-      <div className="bg-slate-950 text-slate-300 py-2.5 px-4 border-b border-slate-800 text-xs overflow-x-auto whitespace-nowrap scrollbar-none">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
-          <div className="flex items-center gap-2 text-emerald-400 font-semibold tracking-wider">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-            </span>
-            MARKET PULSE
-          </div>
-          <div className="flex items-center gap-8">
-            {tickerItems.map((item, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <span className="font-semibold text-white">{item.symbol}</span>
-                <span>{item.value}</span>
-                <span
-                  className={item.positive ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}
-                >
-                  {item.change}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* Real-time / Daily Market Pulse Ticker */}
+      <MarketPulseTicker />
 
       {/* Hero Section */}
-      <section className="relative pt-24 pb-20 md:pt-32 md:pb-28 overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">
+      <section className="relative pt-12 pb-16 md:pt-16 md:pb-24 overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">
         {/* Glow ambient effects */}
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[350px] bg-emerald-500/15 blur-[120px] rounded-full pointer-events-none" />
         <div className="absolute top-1/3 left-1/4 w-[300px] h-[300px] bg-indigo-500/10 blur-[100px] rounded-full pointer-events-none" />
@@ -136,42 +164,48 @@ export default function HomePage() {
             </h1>
 
             <p className="text-lg sm:text-xl text-slate-300 font-normal leading-relaxed mb-10 max-w-2xl mx-auto">
-              Master the financial markets with institutional-grade trading eBooks, comprehensive video masterclasses, and earn passive rewards with our instant UPI referral engine.
+              Master the financial markets with institutional-grade trading eBooks, comprehensive video masterclasses, proven intraday strategies, and earn passive rewards with our instant UPI referral engine.
             </p>
 
             {/* CTAs */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
               <Link
                 href="/ebooks"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-base shadow-lg shadow-emerald-500/25 transition-all hover:scale-105"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm sm:text-base shadow-lg shadow-emerald-500/25 transition-all hover:scale-105"
               >
-                <BookOpen className="w-5 h-5" /> Browse eBooks
+                <BookOpen className="w-4 h-4" /> Browse eBooks
               </Link>
               <Link
                 href="/courses"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-base border border-slate-700 transition-all hover:scale-105"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm sm:text-base border border-slate-700 transition-all hover:scale-105"
               >
-                <GraduationCap className="w-5 h-5" /> Explore Video Courses
+                <GraduationCap className="w-4 h-4" /> Explore Courses
+              </Link>
+              <Link
+                href="/strategies"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 hover:text-white font-semibold text-sm sm:text-base border border-indigo-500/40 transition-all hover:scale-105"
+              >
+                <TrendingUp className="w-4 h-4 text-indigo-400" /> Trading Strategies
               </Link>
             </div>
 
             {/* Trust Points */}
-            <div className="mt-12 pt-8 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-4 gap-6 text-center">
-              <div>
-                <div className="text-2xl sm:text-3xl font-black text-white">15,000+</div>
-                <div className="text-xs text-slate-400 font-medium mt-1">Traders Educated</div>
+            <div className="mt-12 pt-8 border-t border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-center">
+              <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
+                <div className="text-lg sm:text-xl font-black text-white tracking-tight whitespace-nowrap">Step-by-Step</div>
+                <div className="text-xs text-slate-400 font-medium mt-1">Beginner Friendly</div>
               </div>
-              <div>
-                <div className="text-2xl sm:text-3xl font-black text-emerald-400">4.9/5</div>
-                <div className="text-xs text-slate-400 font-medium mt-1">Average Rating</div>
-              </div>
-              <div>
-                <div className="text-2xl sm:text-3xl font-black text-cyan-400">₹12 Lakh+</div>
-                <div className="text-xs text-slate-400 font-medium mt-1">Referral Rewards Paid</div>
-              </div>
-              <div>
-                <div className="text-2xl sm:text-3xl font-black text-white">100%</div>
+              <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
+                <div className="text-lg sm:text-xl font-black text-emerald-400 tracking-tight whitespace-nowrap">100%</div>
                 <div className="text-xs text-slate-400 font-medium mt-1">Practical Frameworks</div>
+              </div>
+              <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
+                <div className="text-lg sm:text-xl font-black text-cyan-400 tracking-tight whitespace-nowrap">Instant</div>
+                <div className="text-xs text-slate-400 font-medium mt-1">Lifetime Access</div>
+              </div>
+              <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
+                <div className="text-lg sm:text-xl font-black text-amber-400 tracking-tight whitespace-nowrap">Risk-First</div>
+                <div className="text-xs text-slate-400 font-medium mt-1">Disciplined Setups</div>
               </div>
             </div>
           </div>
@@ -268,8 +302,40 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Featured Strategies Section */}
+      <section className="py-20 bg-slate-900 text-white relative overflow-hidden">
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[350px] bg-emerald-500/10 blur-[140px] rounded-full pointer-events-none" />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between mb-12">
+            <div>
+              <span className="text-emerald-400 font-bold text-xs uppercase tracking-wider">
+                Actionable Playbooks
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-black text-white mt-1">
+                Battle-Tested Trading Strategies
+              </h2>
+              <p className="text-slate-400 mt-2 max-w-xl">
+                Precision trading blueprints for Nifty, Bank Nifty, and NSE Equities. Complete with verified setups, entry triggers, and strict risk parameters.
+              </p>
+            </div>
+            <Link
+              href="/strategies"
+              className="mt-4 md:mt-0 inline-flex items-center gap-1.5 text-emerald-400 font-bold hover:text-emerald-300 group"
+            >
+              Explore all strategies <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            {featuredStrategies.map((strat) => (
+              <StrategyCard key={strat.id} {...strat} />
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* 4 Pillars of Success */}
-      <section className="py-20 bg-slate-900 text-white">
+      <section className="py-20 bg-slate-950 text-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-16">
             <span className="text-emerald-400 font-bold text-xs uppercase tracking-wider">

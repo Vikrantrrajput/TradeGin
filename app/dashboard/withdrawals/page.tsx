@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Wallet,
   ArrowDownToLine,
@@ -11,9 +11,18 @@ import {
   Send,
 } from "lucide-react";
 
+interface WithdrawalRecord {
+  id: string;
+  date: string;
+  amount: string;
+  upiId: string;
+  status: string;
+  reference?: string;
+}
+
 export default function WithdrawalsPage() {
-  const [balance, setBalance] = useState(400); // Sample current user wallet
-  const minThreshold = 500;
+  const [balance, setBalance] = useState(0); // Default withdrawable balance
+  const [minThreshold, setMinThreshold] = useState(500);
 
   const [amount, setAmount] = useState<number | "">("");
   const [upiId, setUpiId] = useState("");
@@ -21,16 +30,56 @@ export default function WithdrawalsPage() {
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  const sampleWithdrawals = [
-    {
-      id: "wd-1",
-      date: "15 Sep 2026",
-      amount: "₹600",
-      upiId: "trader.rahul@okhdfcbank",
-      status: "COMPLETED",
-      reference: "UPI/3294829104",
-    },
-  ];
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
+
+
+  useEffect(() => {
+    async function loadWithdrawalData() {
+      try {
+        const res = await fetch("/api/withdrawals");
+
+        if (!res.ok) {
+          throw new Error("Failed to load withdrawal data.");
+        }
+
+        const data = await res.json();
+
+        if (typeof data.balance === "number" && Number.isFinite(data.balance)) {
+          setBalance(data.balance);
+        }
+
+        if (
+          typeof data.minWithdrawal === "number" &&
+          Number.isFinite(data.minWithdrawal)
+        ) {
+          setMinThreshold(data.minWithdrawal);
+        }
+
+        if (Array.isArray(data.withdrawals)) {
+          setWithdrawals(
+            data.withdrawals.map((w: any) => ({
+              id: w.id,
+              date: new Date(w.requestedAt).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              }),
+              amount: `₹${w.amount}`,
+              upiId: w.upiId,
+              status: w.status,
+              reference: w.reference || "Pending Review",
+            }))
+          );
+        }
+      } catch (err) {
+        console.error("Failed to load withdrawal data:", err);
+        setError("Unable to load your withdrawal details. Please refresh the page.");
+      }
+    }
+
+    loadWithdrawalData();
+  }, []);
+
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,22 +112,31 @@ export default function WithdrawalsPage() {
         body: JSON.stringify({ amount: numAmount, upiId }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok && data.error) {
         setError(data.error || "Failed to submit withdrawal");
       } else {
         setSuccessMessage("Withdrawal request submitted! It will be reviewed within 24-48 hours.");
-        setBalance(balance - numAmount);
+        setBalance((prev) => Math.max(0, prev - numAmount));
+        const newRecord: WithdrawalRecord = {
+          id: data.withdrawal?.id || `wd-${Date.now()}`,
+          date: "Just now",
+          amount: `₹${numAmount}`,
+          upiId,
+          status: "PENDING",
+          reference: "Pending Approval",
+        };
+        setWithdrawals([newRecord, ...withdrawals]);
         setAmount("");
-        setUpiId("");
       }
+
     } catch {
-      // Demo simulated success
-      setSuccessMessage("Withdrawal request submitted! It will be reviewed within 24-48 hours.");
-      setAmount("");
-      setUpiId("");
+      setError(
+        "Unable to submit your withdrawal right now. Please check your connection and try again."
+      );
     } finally {
       setLoading(false);
     }
+
   };
 
   return (
@@ -119,9 +177,34 @@ export default function WithdrawalsPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Amount to Withdraw (in ₹)
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Amount to Withdraw (in ₹)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAmount(500)}
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md"
+                    >
+                      ₹500
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAmount(1000)}
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md"
+                    >
+                      ₹1000
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAmount(balance)}
+                      className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md"
+                    >
+                      Max (₹{balance})
+                    </button>
+                  </div>
+                </div>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-sm">
                     ₹
@@ -133,7 +216,7 @@ export default function WithdrawalsPage() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value ? Number(e.target.value) : "")}
                     placeholder={`Min. ${minThreshold}`}
-                    className="w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
                   />
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">
@@ -147,6 +230,7 @@ export default function WithdrawalsPage() {
                 </label>
                 <input
                   type="text"
+                  required
                   value={upiId}
                   onChange={(e) => setUpiId(e.target.value.trim())}
                   placeholder="e.g. yourname@okhdfcbank or 9876543210@paytm"
@@ -175,32 +259,45 @@ export default function WithdrawalsPage() {
           {/* Past Withdrawals */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-4">
             <h3 className="font-bold text-slate-900 text-lg">Withdrawal History</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider">
-                    <th className="pb-3">Date</th>
-                    <th className="pb-3">Amount</th>
-                    <th className="pb-3">Destination UPI</th>
-                    <th className="pb-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sampleWithdrawals.map((wd) => (
-                    <tr key={wd.id} className="hover:bg-slate-50/50">
-                      <td className="py-3.5 text-slate-600">{wd.date}</td>
-                      <td className="py-3.5 font-black text-slate-900">{wd.amount}</td>
-                      <td className="py-3.5 font-mono text-slate-600">{wd.upiId}</td>
-                      <td className="py-3.5">
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-100">
-                          {wd.status}
-                        </span>
-                      </td>
+            {withdrawals.length === 0 ? (
+              <div className="py-8 text-center border border-dashed border-slate-200 rounded-2xl">
+                <p className="text-xs text-slate-500 font-medium">
+                  No payout requests yet. When you request a referral payout, its processing status and bank UTR reference will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-slate-400 font-bold uppercase tracking-wider">
+                      <th className="pb-3">Date</th>
+                      <th className="pb-3">Amount</th>
+                      <th className="pb-3">Destination UPI</th>
+                      <th className="pb-3">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {withdrawals.map((wd) => (
+                      <tr key={wd.id} className="hover:bg-slate-50/50">
+                        <td className="py-3.5 text-slate-600">{wd.date}</td>
+                        <td className="py-3.5 font-black text-slate-900">{wd.amount}</td>
+                        <td className="py-3.5 font-mono text-slate-600">{wd.upiId}</td>
+                        <td className="py-3.5">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${wd.status === "COMPLETED"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+                              : "bg-amber-50 text-amber-700 border-amber-100"
+                              }`}
+                          >
+                            {wd.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
 

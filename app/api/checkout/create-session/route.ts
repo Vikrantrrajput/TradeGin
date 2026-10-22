@@ -70,18 +70,47 @@ export async function POST(req: NextRequest) {
     // Check discount
     let discountAmount = 0;
     if (couponCode) {
-      if (couponCode.toUpperCase() === "TRADE100") discountAmount = 100;
-      if (couponCode.toUpperCase() === "TRADE200") discountAmount = 200;
+      const normalizedCode = couponCode.toUpperCase().trim();
+      try {
+        const coupon = await prisma.coupon.findUnique({
+          where: { code: normalizedCode },
+        });
+
+        if (coupon && coupon.active) {
+          const notExpired = !coupon.expiresAt || new Date(coupon.expiresAt) >= new Date();
+          const limitOk = !coupon.usageLimit || coupon.usageCount < coupon.usageLimit;
+          const minOrderOk = !coupon.minOrderValue || price >= Number(coupon.minOrderValue);
+
+          if (notExpired && limitOk && minOrderOk) {
+            if (coupon.discountType === "PERCENTAGE") {
+              discountAmount = (price * Number(coupon.discountValue)) / 100;
+            } else {
+              discountAmount = Number(coupon.discountValue);
+            }
+          }
+        } else {
+          // Fallback test coupons
+          if (normalizedCode === "TRADE100") discountAmount = 100;
+          if (normalizedCode === "TRADE200") discountAmount = 200;
+        }
+      } catch {
+        if (normalizedCode === "TRADE100") discountAmount = 100;
+        if (normalizedCode === "TRADE200") discountAmount = 200;
+      }
     }
 
+    discountAmount = Math.min(price, Math.round(discountAmount));
     const finalPrice = Math.max(0, price - discountAmount);
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-    // If Stripe is in mock mode or secret key not configured, simulate immediate direct purchase
-    const isMockStripe = !process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes("mock") || process.env.STRIPE_SECRET_KEY.includes("placeholder");
+    // Disable unverified mock Stripe purchase fulfillment
+    const isMockStripe =
+      !process.env.STRIPE_SECRET_KEY ||
+      process.env.STRIPE_SECRET_KEY.includes("mock") ||
+      process.env.STRIPE_SECRET_KEY.includes("placeholder");
 
-    if (isMockStripe || finalPrice === 0) {
-      // Create local purchase directly
+    // Legitimate 100% discount free purchase
+    if (finalPrice === 0) {
       try {
         const purchase = await prisma.purchase.create({
           data: {
@@ -90,19 +119,12 @@ export async function POST(req: NextRequest) {
             productType,
             originalPrice: price,
             discountAmount,
-            finalPrice,
+            finalPrice: 0,
             couponCode: couponCode || null,
             paymentStatus: "PAID",
-            stripePaymentId: `sim_${Date.now()}_${Math.random().toString(36).substring(7)}`,
+            stripePaymentId: `free_${Date.now()}_${Math.random().toString(36).substring(7)}`,
           },
         });
-
-        // Trigger referral reward check
-        try {
-          await processReferralReward(userId, purchase.id, productType, finalPrice);
-        } catch (e) {
-          console.error("Referral process error:", e);
-        }
 
         return NextResponse.json({
           success: true,
@@ -117,6 +139,16 @@ export async function POST(req: NextRequest) {
           url: `/dashboard/library?purchased=true`,
         });
       }
+    }
+
+    // Disallow unverified mock fulfillment for paid products
+    if (isMockStripe) {
+      return NextResponse.json(
+        {
+          error: "Stripe payment gateway is not active. Please complete your purchase using Razorpay.",
+        },
+        { status: 503 }
+      );
     }
 
     // Real Stripe Checkout Session creation

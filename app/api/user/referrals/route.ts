@@ -1,0 +1,95 @@
+﻿import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { getUserAvailableBalance } from "@/lib/services";
+
+export async function GET(req: NextRequest) {
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const userId = session.user.id;
+
+    try {
+      const [referrals, ledgerEntries, availableBalance] = await Promise.all([
+        prisma.referral.findMany({
+          where: { referrerId: userId },
+          include: {
+            referredUser: {
+              select: { name: true, email: true, createdAt: true },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.earningsLedger.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        }),
+        getUserAvailableBalance(userId),
+      ]);
+
+      const totalEarned = ledgerEntries
+        .filter((e) => Number(e.amount) > 0)
+        .reduce((sum, e) => sum + Number(e.amount), 0);
+
+      const converted = referrals.filter((r) => r.status === "REWARDED").length;
+      const pending = referrals.filter((r) => r.status === "PENDING").length;
+
+      return NextResponse.json({
+        success: true,
+        referrals: referrals.map((r) => ({
+          id: r.id,
+          name: r.referredUser.name,
+          email: r.referredUser.email
+            ? r.referredUser.email.replace(/(.{2}).+(@.+)/, "$1***$2")
+            : "—",
+          joined: r.referredUser.createdAt
+            ? new Date(r.referredUser.createdAt).toLocaleDateString("en-IN", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              })
+            : "—",
+          status: r.status,
+          reward: r.status === "REWARDED" ? "₹" + Number(r.rewardAmount) : "Pending purchase",
+        })),
+        ledger: ledgerEntries.map((e) => ({
+          id: e.id,
+          description: e.description,
+          amount: Number(e.amount),
+          type: e.type,
+          date: new Date(e.createdAt).toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          }),
+        })),
+        stats: {
+          totalEarned,
+          availableBalance,
+          converted,
+          pending,
+          total: referrals.length,
+          conversionRate:
+            referrals.length > 0
+              ? Math.round((converted / referrals.length) * 100)
+              : 0,
+        },
+      });
+    } catch (dbError) {
+      console.warn("DB offline for referrals GET:", dbError);
+      return NextResponse.json({
+        success: true,
+        referrals: [],
+        ledger: [],
+        stats: { totalEarned: 0, availableBalance: 0, converted: 0, pending: 0, total: 0, conversionRate: 0 },
+      });
+    }
+  } catch (error) {
+    console.error("Referrals fetch error:", error);
+    return NextResponse.json({ error: "Failed to load referral data" }, { status: 500 });
+  }
+}

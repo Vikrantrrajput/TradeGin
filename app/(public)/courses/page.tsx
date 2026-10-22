@@ -49,12 +49,32 @@ const allCourses = [
   },
 ];
 
+import { getDevCourses } from "@/lib/dev-store";
+
 export const metadata = {
   title: "Trading Video Courses — TradeGin",
   description: "High-definition video courses on Price Action, Options Trading, Order Flow and Quantitative Analysis.",
 };
 
 export default function CoursesCatalogPage() {
+  const devCourses = getDevCourses().map((c) => ({
+    id: c.id,
+    title: c.title,
+    slug: c.slug,
+    shortDescription: c.shortDescription || "",
+    price: c.price,
+    category: { name: c.category || "Technical Analysis", slug: "technical-analysis" },
+    featured: c.featured || false,
+    lessonCount: c.lessonsCount || 12,
+    duration: c.duration || "8.0 hrs",
+  }));
+
+  const coursesList = [...allCourses];
+  for (const dc of devCourses) {
+    if (!coursesList.some((c) => c.id === dc.id || c.slug === dc.slug)) {
+      coursesList.unshift(dc);
+    }
+  }
   return (
     <div className="bg-slate-50 min-h-screen py-12 md:py-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -108,7 +128,7 @@ export default function CoursesCatalogPage() {
 
         {/* Courses Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {allCourses.map((course) => (
+          {coursesList.map((course) => (
             <CourseCard key={course.id} {...course} />
           ))}
         </div>

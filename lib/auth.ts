@@ -32,7 +32,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const { email, password } = parsed.data;
         const normalizedEmail = email.toLowerCase().trim();
 
-        // 1. Try DB user lookup first
+        const isProduction = process.env.NODE_ENV === "production";
+
+        // 1. Database User Lookup (Primary & Mandatory in Production)
         try {
           const user = await prisma.user.findUnique({
             where: { email: normalizedEmail },
@@ -60,35 +62,40 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               };
             }
           }
+
+          // In production, do not proceed to dev-store fallback if user was not found
+          if (isProduction) {
+            return null;
+          }
         } catch (dbError) {
-          console.warn("DB lookup skipped or unavailable, evaluating demo credentials fallback.");
+          console.error("Database authentication lookup error:", dbError);
+          // Production MUST fail closed on database errors
+          if (isProduction) {
+            return null;
+          }
         }
 
-        // 2. Built-in Local Development Demo Credentials Fallback
-        if (
-          normalizedEmail === "admin@tradegin.in" &&
-          (password === "Admin@12345" || password === "adminpassword123")
-        ) {
-          return {
-            id: "admin-master-id",
-            name: "TradeGin Administrator",
-            email: "admin@tradegin.in",
-            role: "ADMIN",
-            referralCode: "TGADMIN",
-          };
-        }
-
-        if (
-          normalizedEmail === "student@tradegin.in" &&
-          (password === "Student@12345" || password === "studentpassword123")
-        ) {
-          return {
-            id: "student-demo-id",
-            name: "Aditya Verma",
-            email: "student@tradegin.in",
-            role: "USER",
-            referralCode: "TGSTUDENT",
-          };
+        // 2. Check Local Dev Store (STRICTLY DEVELOPMENT ONLY: process.env.NODE_ENV !== "production")
+        if (!isProduction) {
+          try {
+            const { getDevUserByEmail } = await import("@/lib/dev-store");
+            const devUser = getDevUserByEmail(normalizedEmail);
+            if (devUser) {
+              const isValid = await bcrypt.compare(password, devUser.passwordHash);
+              if (isValid) {
+                // Security Guard: Local dev-store identities can NEVER grant ADMIN privileges
+                return {
+                  id: devUser.id,
+                  name: devUser.name,
+                  email: devUser.email,
+                  role: "USER" as const,
+                  referralCode: devUser.referralCode,
+                };
+              }
+            }
+          } catch (devError) {
+            console.warn("Dev store check error:", devError);
+          }
         }
 
         return null;

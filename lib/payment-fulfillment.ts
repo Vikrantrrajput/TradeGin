@@ -1,0 +1,827 @@
+import { prisma } from "@/lib/db";
+import crypto from "crypto";
+import { Decimal } from "@prisma/client/runtime/library";
+import { NotificationType, PaymentStatus, WebhookProvider, WebhookEventStatus } from "@prisma/client";
+import { processReferralReward, reverseReferralReward } from "@/lib/services";
+import { razorpay, isRazorpayConfigured } from "@/lib/razorpay";
+import {
+  getDevPurchaseByOrderId,
+  updateDevPurchase,
+  createDevPurchase,
+  getDevPurchases,
+} from "@/lib/dev-store";
+
+export interface FulfillPaymentResult {
+  success: boolean;
+  idempotent?: boolean;
+  purchaseId?: string;
+  redirectUrl?: string;
+  error?: string;
+  statusCode?: number;
+}
+
+export interface FulfillRazorpayParams {
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature?: string;
+  expectedUserId?: string;
+  expectedAmountPaise?: number;
+  currency?: string;
+  source: "CLIENT_VERIFY" | "WEBHOOK";
+}
+
+export interface HandleRazorpayRefundParams {
+  razorpayPaymentId: string;
+  refundId: string;
+  refundAmountPaise: number;
+  totalAmountPaise?: number;
+}
+
+export interface HandleRazorpayPaymentFailedParams {
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  errorCode?: string;
+  errorDescription?: string;
+}
+
+export const WEBHOOK_LEASE_DURATION_MS = 2 * 60 * 1000; // 2 minutes
+
+export interface CheckWebhookEventResult {
+  shouldProcess: boolean;
+  eventRecordId?: string;
+  claimToken?: string;
+  isDuplicate?: boolean;
+  isRetryable?: boolean;
+  error?: string;
+}
+
+/**
+ * Shared atomic payment fulfillment service.
+ * Used by both client verify route and webhook handler to guarantee durable idempotency
+ * and prevent race conditions or duplicate referral rewards.
+ */
+export async function fulfillRazorpayPayment(
+  params: FulfillRazorpayParams
+): Promise<FulfillPaymentResult> {
+  const {
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature,
+    expectedUserId,
+    expectedAmountPaise,
+    currency,
+    source,
+  } = params;
+
+  if (!razorpayOrderId || !razorpayPaymentId) {
+    return {
+      success: false,
+      error: "Missing required order or payment identifiers",
+      statusCode: 400,
+    };
+  }
+
+  if (currency && currency.toUpperCase() !== "INR") {
+    return {
+      success: false,
+      error: `Invalid currency: expected INR, received ${currency}`,
+      statusCode: 400,
+    };
+  }
+
+  // 1. Locate existing Purchase record in PostgreSQL or Dev Store
+  let purchase: any = null;
+  let isDbRecord = false;
+
+  try {
+    purchase = await prisma.purchase.findFirst({
+      where: {
+        OR: [
+          { razorpayOrderId },
+          { stripePaymentId: razorpayOrderId },
+          { stripeSessionId: razorpayOrderId },
+          { id: razorpayOrderId },
+        ],
+      },
+    });
+    if (purchase) isDbRecord = true;
+  } catch (dbErr) {
+    console.warn("DB lookup in payment fulfillment encountered issue, checking local store:", dbErr);
+  }
+
+  if (!purchase) {
+    purchase = getDevPurchaseByOrderId(razorpayOrderId);
+  }
+
+  // If not found:
+  if (!purchase) {
+    const isProduction = process.env.NODE_ENV === "production";
+    if (isProduction || source === "WEBHOOK") {
+      return {
+        success: false,
+        error: "Order record not found or expired",
+        statusCode: 404,
+      };
+    }
+
+    // Local dev sandbox fallback for offline mock tests only
+    purchase = createDevPurchase({
+      userId: expectedUserId || "dev-fallback-user",
+      productId: razorpayOrderId,
+      productType: "COURSE",
+      originalPrice: 499,
+      discountAmount: 0,
+      finalPrice: 499,
+      paymentStatus: "PENDING",
+      razorpayOrderId,
+      razorpayPaymentId,
+      stripePaymentId: razorpayPaymentId,
+      stripeSessionId: razorpayOrderId,
+    });
+  }
+
+  // 2. Validate Ownership & Amount Integrity
+  if (expectedUserId && purchase.userId !== expectedUserId) {
+    return {
+      success: false,
+      error: "Unauthorized: Order does not belong to the authenticated user",
+      statusCode: 403,
+    };
+  }
+
+  if (expectedAmountPaise !== undefined) {
+    const purchaseAmountPaise = Math.round(Number(purchase.finalPrice) * 100);
+    if (purchaseAmountPaise !== expectedAmountPaise) {
+      console.error("Payment amount mismatch in fulfillment:", {
+        expected: expectedAmountPaise,
+        actual: purchaseAmountPaise,
+        purchaseId: purchase.id,
+      });
+      return {
+        success: false,
+        error: "Amount mismatch between payment gateway and order record",
+        statusCode: 400,
+      };
+    }
+  }
+
+  // 3. Idempotency Check: If already marked PAID, return success immediately
+  if (purchase.paymentStatus === "PAID") {
+    return {
+      success: true,
+      idempotent: true,
+      purchaseId: purchase.id,
+      redirectUrl: `/dashboard/library?purchased=true&id=${purchase.id}`,
+    };
+  }
+
+  // 4. Atomic PostgreSQL State Transition
+  if (isDbRecord) {
+    try {
+      const transactionResult = await prisma.$transaction(async (tx) => {
+        // Atomic conditional update to guard against concurrent race conditions
+        // Allow transition from PENDING or FAILED (e.g. late capture or customer retry after payment.failed)
+        const updateResult = await tx.purchase.updateMany({
+          where: {
+            id: purchase.id,
+            paymentStatus: { in: [PaymentStatus.PENDING, PaymentStatus.FAILED] },
+          },
+          data: {
+            paymentStatus: PaymentStatus.PAID,
+            razorpayOrderId,
+            razorpayPaymentId,
+            razorpaySignature: razorpaySignature || undefined,
+            stripePaymentId: razorpayPaymentId,
+          },
+        });
+
+        // If updated rows is 0: check whether another concurrent request completed it or unexpected state
+        if (updateResult.count === 0) {
+          const freshPurchase = await tx.purchase.findUnique({
+            where: { id: purchase.id },
+          });
+
+          if (freshPurchase?.paymentStatus === PaymentStatus.PAID) {
+            return { alreadyCompleted: true, purchase: freshPurchase };
+          }
+
+          // Unexpected purchase state (e.g. REFUNDED, PARTIALLY_REFUNDED, or non-existent)
+          throw new Error(
+            `Purchase ${purchase.id} in unexpected state '${freshPurchase?.paymentStatus}' cannot be transitioned to PAID`
+          );
+        }
+
+        const freshPurchase = await tx.purchase.findUniqueOrThrow({
+          where: { id: purchase.id },
+        });
+
+        // Attribute and credit referral reward inside the transaction
+        await processReferralReward(
+          freshPurchase.userId,
+          freshPurchase.id,
+          freshPurchase.productType,
+          Number(freshPurchase.finalPrice),
+          tx
+        );
+
+        // Record in-app notification inside the transaction
+        await tx.notification.create({
+          data: {
+            userId: freshPurchase.userId,
+            title: "Purchase Successful! 🎉",
+            message: `Your payment of ₹${freshPurchase.finalPrice} has been confirmed. Your material is ready in your Library.`,
+            type: NotificationType.PURCHASE,
+          },
+        });
+
+        return { alreadyCompleted: false, purchase: freshPurchase };
+      });
+
+      return {
+        success: true,
+        idempotent: transactionResult.alreadyCompleted,
+        purchaseId: purchase.id,
+        redirectUrl: `/dashboard/library?purchased=true&id=${purchase.id}`,
+      };
+    } catch (txErr: any) {
+      console.error("Database transaction error during payment fulfillment:", txErr);
+      return {
+        success: false,
+        error: txErr?.message || "Failed to finalize payment fulfillment",
+        statusCode: 500,
+      };
+    }
+  } else {
+    // Dev-store atomic update fallback
+    const devCurrent = getDevPurchaseByOrderId(razorpayOrderId) || purchase;
+    if (devCurrent.paymentStatus === "PAID") {
+      return {
+        success: true,
+        idempotent: true,
+        purchaseId: purchase.id,
+        redirectUrl: `/dashboard/library?purchased=true&id=${purchase.id}`,
+      };
+    }
+
+    if (devCurrent.paymentStatus === "PENDING" || devCurrent.paymentStatus === "FAILED") {
+      updateDevPurchase(purchase.id, {
+        paymentStatus: "PAID",
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature: razorpaySignature || undefined,
+        stripePaymentId: razorpayPaymentId,
+      });
+
+      try {
+        await processReferralReward(
+          purchase.userId,
+          purchase.id,
+          purchase.productType,
+          Number(purchase.finalPrice)
+        );
+      } catch {}
+
+      return {
+        success: true,
+        idempotent: false,
+        purchaseId: purchase.id,
+        redirectUrl: `/dashboard/library?purchased=true&id=${purchase.id}`,
+      };
+    }
+
+    return {
+      success: false,
+      error: `Purchase in unexpected state '${devCurrent.paymentStatus}' cannot be transitioned to PAID`,
+      statusCode: 400,
+    };
+  }
+}
+
+/**
+ * Handle partial and full refunds safely and idempotently.
+ * - Enforces stable refundId deduplication via RefundRecord table.
+ * - Prevents double accumulation on retried deliveries of the same refund.
+ * - Uses atomic database increment to prevent lost updates across concurrent refunds.
+ * - Only full refunds (totalRefunded >= finalPrice) transition to REFUNDED and reverse commissions.
+ * - Rejects missing or invalid refundId/amount with explicit error outcome.
+ */
+export async function handleRazorpayRefund(
+  params: HandleRazorpayRefundParams
+): Promise<{ success: boolean; error?: string; idempotent?: boolean; statusCode?: number }> {
+  const { razorpayPaymentId, refundId, refundAmountPaise } = params;
+
+  // 1. Strict Parameter Validation
+  if (!refundId || typeof refundId !== "string" || !refundId.startsWith("rfnd_")) {
+    return {
+      success: false,
+      error: "Missing or invalid Razorpay refund ID (must be non-empty string starting with 'rfnd_')",
+      statusCode: 400,
+    };
+  }
+
+  if (!razorpayPaymentId || typeof razorpayPaymentId !== "string") {
+    return {
+      success: false,
+      error: "Missing or invalid Razorpay payment ID for refund",
+      statusCode: 400,
+    };
+  }
+
+  if (
+    typeof refundAmountPaise !== "number" ||
+    refundAmountPaise <= 0 ||
+    !Number.isFinite(refundAmountPaise)
+  ) {
+    return {
+      success: false,
+      error: "Invalid refund amount (must be positive number of paise)",
+      statusCode: 400,
+    };
+  }
+
+  // 2. Locate associated Purchase
+  let purchase: any = null;
+  let isDbRecord = false;
+
+  try {
+    purchase = await prisma.purchase.findFirst({
+      where: {
+        OR: [
+          { razorpayPaymentId },
+          { stripePaymentId: razorpayPaymentId },
+        ],
+      },
+    });
+    if (purchase) isDbRecord = true;
+  } catch (err) {
+    console.warn("DB error looking up purchase for refund:", err);
+  }
+
+  // Fallback: If not found by payment ID in DB directly, resolve order via Razorpay API if configured
+  if (!purchase && isRazorpayConfigured) {
+    try {
+      const paymentInfo = await razorpay.payments.fetch(razorpayPaymentId);
+      if (paymentInfo?.order_id) {
+        purchase = await prisma.purchase.findFirst({
+          where: { razorpayOrderId: paymentInfo.order_id },
+        });
+        if (purchase) isDbRecord = true;
+      }
+    } catch {
+      // Best-effort gateway resolution failed, proceed to dev store check
+    }
+  }
+
+  if (!purchase) {
+    const devPurchases = getDevPurchases();
+    purchase = devPurchases.find(
+      (p) => p.razorpayPaymentId === razorpayPaymentId || p.stripePaymentId === razorpayPaymentId
+    );
+  }
+
+  if (!purchase) {
+    return { success: false, error: "Associated purchase for refund not found", statusCode: 404 };
+  }
+
+  const refundRupees = refundAmountPaise / 100;
+  const originalFinalPrice = Number(purchase.finalPrice);
+
+  // 3. PostgreSQL Durable Transaction with Deduplication & Atomic Increment
+  if (isDbRecord) {
+    try {
+      const txResult = await prisma.$transaction(async (tx) => {
+        // Step A: If purchase is already fully refunded, return idempotent success
+        const freshPurchase = await tx.purchase.findUniqueOrThrow({
+          where: { id: purchase.id },
+        });
+
+        if (freshPurchase.paymentStatus === PaymentStatus.REFUNDED) {
+          return { idempotent: true };
+        }
+
+        // Step B: Check if this specific refund ID was ALREADY recorded in RefundRecord
+        const existingRefund = await tx.refundRecord.findUnique({
+          where: { razorpayRefundId: refundId },
+        });
+
+        if (existingRefund) {
+          // This refund ID was already recorded and applied! Idempotent no-op.
+          return { idempotent: true };
+        }
+
+        // Step C: Record the new RefundRecord (unique constraint prevents concurrent double-insert)
+        await tx.refundRecord.create({
+          data: {
+            purchaseId: purchase.id,
+            razorpayRefundId: refundId,
+            amount: new Decimal(refundRupees),
+            status: "processed",
+          },
+        });
+
+        // Step D: Atomically increment the purchase's refundedAmount
+        const updatedPurchase = await tx.purchase.update({
+          where: { id: purchase.id },
+          data: {
+            refundedAmount: { increment: new Decimal(refundRupees) },
+          },
+        });
+
+        const totalRefunded = Number(updatedPurchase.refundedAmount);
+        const isFullRefund = totalRefunded >= originalFinalPrice;
+
+        if (isFullRefund) {
+          // Transition purchase to fully REFUNDED
+          await tx.purchase.update({
+            where: { id: purchase.id },
+            data: {
+              paymentStatus: PaymentStatus.REFUNDED,
+              refundedAt: new Date(),
+            },
+          });
+
+          // Reverse referral commission upon full refund (idempotent inside reverseReferralReward)
+          await reverseReferralReward(purchase.id, tx);
+
+          // User notification for full refund
+          await tx.notification.create({
+            data: {
+              userId: purchase.userId,
+              title: "Purchase Refunded ℹ️",
+              message: `Your payment of ₹${originalFinalPrice} has been fully refunded (Refund ID: ${refundId}).`,
+              type: NotificationType.PURCHASE,
+            },
+          });
+        } else {
+          // Partial refund: update status to PARTIALLY_REFUNDED
+          await tx.purchase.update({
+            where: { id: purchase.id },
+            data: {
+              paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
+            },
+          });
+
+          // User notification for partial refund (commissions NOT clawed back on partial refunds)
+          await tx.notification.create({
+            data: {
+              userId: purchase.userId,
+              title: "Partial Refund Processed ℹ️",
+              message: `A partial refund of ₹${refundRupees} has been processed for your order (Refund ID: ${refundId}). Total refunded: ₹${totalRefunded.toFixed(2)}.`,
+              type: NotificationType.PURCHASE,
+            },
+          });
+        }
+
+        return { idempotent: false, isFullRefund, totalRefunded };
+      });
+
+      return { success: true, idempotent: txResult.idempotent };
+    } catch (txErr: any) {
+      if (txErr?.code === "P2002") {
+        // Unique constraint violation on razorpayRefundId from concurrent worker
+        return { success: true, idempotent: true };
+      }
+      console.error("Database transaction error during refund handling:", txErr);
+      return {
+        success: false,
+        error: txErr?.message || "Failed to process refund in database",
+        statusCode: 500,
+      };
+    }
+  } else {
+    // Dev-store fallback with refundIds deduplication
+    const devPurchase = getDevPurchaseByOrderId(purchase.razorpayOrderId) || purchase;
+    if (devPurchase.paymentStatus === "REFUNDED") {
+      return { success: true, idempotent: true };
+    }
+
+    const currentRefundIds: string[] = devPurchase.refundIds || [];
+    if (currentRefundIds.includes(refundId)) {
+      return { success: true, idempotent: true };
+    }
+
+    const currentRefunded = Number(devPurchase.refundedAmount || 0);
+    const newTotalRefunded = currentRefunded + refundRupees;
+    const isFullRefund = newTotalRefunded >= originalFinalPrice;
+
+    updateDevPurchase(purchase.id, {
+      paymentStatus: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
+      refundedAmount: newTotalRefunded,
+      refundIds: [...currentRefundIds, refundId],
+      ...(isFullRefund ? { refundedAt: new Date().toISOString() } : {}),
+    });
+
+    if (isFullRefund) {
+      try {
+        await reverseReferralReward(purchase.id);
+      } catch {}
+    }
+
+    return { success: true, idempotent: false };
+  }
+}
+
+/**
+ * Handle payment.failed webhook event safely.
+ * Matches the real Razorpay order/payment identifiers to the pending purchase.
+ * Guarantees out-of-order protection: will NEVER regress PAID or REFUNDED purchases to FAILED.
+ */
+export async function handleRazorpayPaymentFailed(
+  params: HandleRazorpayPaymentFailedParams
+): Promise<{
+  success: boolean;
+  idempotent?: boolean;
+  message?: string;
+  error?: string;
+}> {
+  const { razorpayOrderId, razorpayPaymentId, errorDescription } = params;
+
+  if (!razorpayOrderId && !razorpayPaymentId) {
+    return {
+      success: false,
+      error: "Missing order or payment identifiers for failed payment event",
+    };
+  }
+
+  let purchase: any = null;
+  let isDbRecord = false;
+
+  try {
+    purchase = await prisma.purchase.findFirst({
+      where: {
+        OR: [
+          ...(razorpayOrderId ? [{ razorpayOrderId }, { id: razorpayOrderId }] : []),
+          ...(razorpayPaymentId ? [{ razorpayPaymentId }] : []),
+        ],
+      },
+    });
+    if (purchase) isDbRecord = true;
+  } catch (err) {
+    console.warn("DB error looking up purchase for failed payment:", err);
+  }
+
+  if (!purchase && razorpayOrderId) {
+    purchase = getDevPurchaseByOrderId(razorpayOrderId);
+  }
+
+  if (!purchase && razorpayPaymentId) {
+    const devPurchases = getDevPurchases();
+    purchase = devPurchases.find(
+      (p) => p.razorpayPaymentId === razorpayPaymentId
+    );
+  }
+
+  if (!purchase) {
+    return {
+      success: true,
+      idempotent: true,
+      message: "No associated purchase record found for failed payment",
+    };
+  }
+
+  // CRITICAL Out-of-order guard:
+  // If purchase is already PAID, PARTIALLY_REFUNDED, or REFUNDED, DO NOT regress to FAILED!
+  if (
+    purchase.paymentStatus === PaymentStatus.PAID ||
+    purchase.paymentStatus === PaymentStatus.REFUNDED ||
+    purchase.paymentStatus === PaymentStatus.PARTIALLY_REFUNDED
+  ) {
+    return {
+      success: true,
+      idempotent: true,
+      message: `Purchase is already ${purchase.paymentStatus}; ignoring out-of-order payment.failed event`,
+    };
+  }
+
+  if (purchase.paymentStatus === PaymentStatus.FAILED) {
+    return {
+      success: true,
+      idempotent: true,
+      message: "Purchase already marked FAILED",
+    };
+  }
+
+  // Update only if currently PENDING
+  if (isDbRecord) {
+    try {
+      await prisma.purchase.updateMany({
+        where: {
+          id: purchase.id,
+          paymentStatus: PaymentStatus.PENDING,
+        },
+        data: {
+          paymentStatus: PaymentStatus.FAILED,
+          razorpayPaymentId: razorpayPaymentId || purchase.razorpayPaymentId,
+        },
+      });
+
+      if (purchase.userId) {
+        await prisma.notification.create({
+          data: {
+            userId: purchase.userId,
+            title: "Payment Failed",
+            message: errorDescription
+              ? `Your payment attempt could not be processed: ${errorDescription}`
+              : "Your payment attempt was not successful. You can try again from the checkout page.",
+            type: NotificationType.PURCHASE,
+          },
+        }).catch(() => {});
+      }
+    } catch (err: any) {
+      console.error("Failed to mark purchase as FAILED in DB:", err);
+      return { success: false, error: err?.message || "Failed to update purchase" };
+    }
+  } else {
+    updateDevPurchase(purchase.id, {
+      paymentStatus: "FAILED",
+      razorpayPaymentId: razorpayPaymentId || purchase.razorpayPaymentId,
+    });
+  }
+
+  return { success: true, message: "Purchase marked FAILED" };
+}
+
+/**
+ * Webhook durable idempotency and safe crash recovery helper.
+ * Coordinates webhook event claims via atomic database conditional updates.
+ * - PROCESSED events are acknowledged (isDuplicate: true, 200 OK)
+ * - Actively held PROCESSING events (now < leaseExpiresAt) return isRetryable: true (503 Service Unavailable)
+ * - Abandoned/crashed PROCESSING events (now >= leaseExpiresAt) are atomically reclaimed by exactly one worker
+ * - FAILED events are retryable
+ * - Every claim is fenced by a unique claimToken to prevent stale workers from overwriting newer results
+ */
+export async function checkAndRecordWebhookEvent(
+  provider: WebhookProvider,
+  eventId: string,
+  eventType: string,
+  rawPayload: string,
+  leaseDurationMs: number = WEBHOOK_LEASE_DURATION_MS
+): Promise<CheckWebhookEventResult> {
+  const claimToken = crypto.randomUUID();
+  const now = new Date();
+  const leaseExpiresAt = new Date(now.getTime() + leaseDurationMs);
+
+  try {
+    // 1. Initial attempt: atomic insert for new events
+    try {
+      const created = await prisma.webhookEvent.create({
+        data: {
+          provider,
+          eventId,
+          eventType,
+          payload: rawPayload,
+          status: WebhookEventStatus.PROCESSING,
+          claimToken,
+          leaseExpiresAt,
+        },
+      });
+
+      return {
+        shouldProcess: true,
+        eventRecordId: created.id,
+        claimToken,
+      };
+    } catch (insertErr: any) {
+      if (insertErr?.code !== "P2002") {
+        throw insertErr;
+      }
+      // P2002 Unique constraint collision: record already exists, fall through to lookup & atomic lease resolution
+    }
+
+    // 2. Query existing record
+    const existing = await prisma.webhookEvent.findUnique({
+      where: {
+        provider_eventId: {
+          provider,
+          eventId,
+        },
+      },
+    });
+
+    if (!existing) {
+      return {
+        shouldProcess: false,
+        isDuplicate: true,
+        error: "Unable to locate existing webhook event record after collision",
+      };
+    }
+
+    // 3. Terminal states: PROCESSED or IGNORED (never reprocess)
+    if (
+      existing.status === WebhookEventStatus.PROCESSED ||
+      existing.status === WebhookEventStatus.IGNORED
+    ) {
+      return {
+        shouldProcess: false,
+        eventRecordId: existing.id,
+        isDuplicate: true,
+      };
+    }
+
+    // 4. In-flight PROCESSING check:
+    if (existing.status === WebhookEventStatus.PROCESSING) {
+      // Lease is active if leaseExpiresAt is in the future, OR fallback if createdAt is recent
+      const activeLease = existing.leaseExpiresAt
+        ? existing.leaseExpiresAt.getTime() > now.getTime()
+        : (now.getTime() - existing.createdAt.getTime()) < leaseDurationMs;
+
+      if (activeLease) {
+        // Genuinely active processing: return retryable so provider retries (503) rather than acknowledging as finished (200)
+        return {
+          shouldProcess: false,
+          eventRecordId: existing.id,
+          isRetryable: true,
+        };
+      }
+    }
+
+    // 5. Atomic Reclamation for FAILED or Expired PROCESSING:
+    // Atomic conditional update ensures only ONE worker reclaims the lease among concurrent requests
+    const reclaimResult = await prisma.webhookEvent.updateMany({
+      where: {
+        id: existing.id,
+        OR: [
+          { status: WebhookEventStatus.FAILED },
+          {
+            status: WebhookEventStatus.PROCESSING,
+            OR: [
+              { leaseExpiresAt: { lte: now } },
+              {
+                leaseExpiresAt: null,
+                createdAt: { lte: new Date(now.getTime() - leaseDurationMs) },
+              },
+            ],
+          },
+        ],
+      },
+      data: {
+        status: WebhookEventStatus.PROCESSING,
+        claimToken,
+        leaseExpiresAt,
+        error: null,
+      },
+    });
+
+    if (reclaimResult.count === 1) {
+      // This worker atomically won the lease
+      return {
+        shouldProcess: true,
+        eventRecordId: existing.id,
+        claimToken,
+      };
+    }
+
+    // Concurrently claimed by another worker at the same instant
+    return {
+      shouldProcess: false,
+      eventRecordId: existing.id,
+      isRetryable: true,
+    };
+  } catch (err: any) {
+    console.error("Database error in checkAndRecordWebhookEvent (failing closed):", err);
+    return {
+      shouldProcess: false,
+      error: err?.message || "Database connection or idempotency failure",
+    };
+  }
+}
+
+/**
+ * Updates the WebhookEvent status with fencing token validation.
+ * A worker that has lost its claimToken cannot overwrite the status established by a newer worker.
+ */
+export async function markWebhookEventStatus(
+  eventRecordId: string | undefined,
+  status: WebhookEventStatus,
+  claimToken?: string,
+  error?: string
+): Promise<{ success: boolean; lostLease?: boolean }> {
+  if (!eventRecordId) return { success: false };
+  try {
+    const res = await prisma.webhookEvent.updateMany({
+      where: {
+        id: eventRecordId,
+        ...(claimToken ? { claimToken } : {}),
+      },
+      data: {
+        status,
+        error: error || null,
+        processedAt: status === WebhookEventStatus.PROCESSED ? new Date() : undefined,
+        leaseExpiresAt: null, // Clear lease on resolution
+      },
+    });
+
+    if (claimToken && res.count === 0) {
+      console.warn(
+        `Worker lost lease on WebhookEvent ${eventRecordId}: claimToken mismatch. Stale worker update rejected.`
+      );
+      return { success: false, lostLease: true };
+    }
+
+    return { success: true };
+  } catch (err) {
+    console.warn("Could not update WebhookEvent status in DB:", err);
+    return { success: false };
+  }
+}
+

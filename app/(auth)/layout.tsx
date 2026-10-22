@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TrendingUp, ShieldCheck, Sparkles, Star } from "lucide-react";
+import { TrendingUp, ShieldCheck, Sparkles } from "lucide-react";
 
 export default function AuthLayout({
   children,
@@ -39,9 +39,9 @@ export default function AuthLayout({
           <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
             Learn • Trade • Win
           </span>
-          <div className="flex items-center gap-1 text-amber-400 text-xs font-semibold">
-            <Star className="w-4 h-4 fill-current" />
-            <span>4.9/5 from 15,000+ traders</span>
+          <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-semibold">
+            <ShieldCheck className="w-4 h-4" />
+            <span>100% Practical & Beginner-Friendly</span>
           </div>
         </div>
 

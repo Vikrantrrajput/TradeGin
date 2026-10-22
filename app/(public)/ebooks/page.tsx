@@ -65,12 +65,32 @@ const allEbooks = [
   },
 ];
 
+import { getDevEbooks } from "@/lib/dev-store";
+
 export const metadata = {
   title: "Trading eBooks — TradeGin",
   description: "Browse premium trading eBooks on price action, options strategies, technical analysis, and risk management.",
 };
 
 export default function EbooksCatalogPage() {
+  const devEbooks = getDevEbooks().map((eb) => ({
+    id: eb.id,
+    title: eb.title,
+    slug: eb.slug,
+    shortDescription: eb.shortDescription || "",
+    price: eb.price,
+    category: { name: eb.category || "Price Action", slug: "price-action" },
+    featured: eb.featured || false,
+    chapterCount: eb.chapters?.length || 8,
+  }));
+
+  const ebooksList = [...allEbooks];
+  for (const de of devEbooks) {
+    if (!ebooksList.some((b) => b.id === de.id || b.slug === de.slug)) {
+      ebooksList.unshift(de);
+    }
+  }
+
   return (
     <div className="bg-slate-50 min-h-screen py-12 md:py-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -124,7 +144,7 @@ export default function EbooksCatalogPage() {
 
         {/* eBooks Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {allEbooks.map((ebook) => (
+          {ebooksList.map((ebook) => (
             <EbookCard key={ebook.id} {...ebook} />
           ))}
         </div>
