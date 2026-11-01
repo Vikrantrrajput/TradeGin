@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/utils";
-import { getDevEbooks, createDevEbook } from "@/lib/dev-store";
+import { getDevEbooks, createDevEbook, updateDevEbook, deleteDevEbook } from "@/lib/dev-store";
 import { z } from "zod";
 
 const createEbookSchema = z.object({
@@ -34,35 +34,7 @@ export async function GET() {
       include: { category: true, chapters: true },
       orderBy: { createdAt: "desc" },
     });
-    const devEbooks = getDevEbooks();
-    // Merge dev ebooks that aren't in DB
-    const combined = [...dbEbooks];
-    for (const devEb of devEbooks) {
-      if (!combined.some((b: any) => b.id === devEb.id || b.slug === devEb.slug)) {
-        combined.push({
-          id: devEb.id,
-          title: devEb.title,
-          slug: devEb.slug,
-          shortDescription: devEb.shortDescription || "",
-          description: devEb.description || "",
-          price: devEb.price as any,
-          category: { name: devEb.category || "Price Action", slug: slugify(devEb.category || "Price Action") } as any,
-          coverImage: devEb.coverImage || null,
-          fileKey: devEb.pdfUrl || null,
-          pages: devEb.pages || 120,
-          featured: devEb.featured || false,
-          active: devEb.active ?? true,
-          salesCount: 0,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-          categoryId: null,
-          previewPdfUrl: null,
-          whatYouWillLearn: devEb.whatYouWillLearn || [],
-          chapters: devEb.chapters || [],
-        } as any);
-      }
-    }
-    return NextResponse.json({ success: true, ebooks: combined });
+    return NextResponse.json({ success: true, ebooks: dbEbooks });
   } catch (error) {
     console.warn("Prisma ebooks query skipped, loading from dev store:", error);
     const devEbooks = getDevEbooks().map((devEb) => ({
@@ -222,5 +194,146 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Error creating ebook:", error);
     return NextResponse.json({ error: "Failed to create eBook. Please check inputs and try again." }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const { error } = await requireAdmin();
+    if (error) return error;
+
+    const body = await req.json();
+    const {
+      id,
+      title,
+      shortDescription,
+      description,
+      price,
+      category,
+      coverImage,
+      pdfUrl,
+      fileKey,
+      pages,
+      featured,
+      active,
+      whatYouWillLearn,
+      chapters,
+    } = body;
+
+    if (!id) {
+      return NextResponse.json({ error: "eBook ID is required" }, { status: 400 });
+    }
+
+    const pdfSource = pdfUrl || fileKey || null;
+
+    // Update dev-store
+    updateDevEbook(id, {
+      ...(title ? { title } : {}),
+      ...(shortDescription ? { shortDescription } : {}),
+      ...(description ? { description } : {}),
+      ...(price !== undefined ? { price: Number(price) } : {}),
+      ...(category ? { category } : {}),
+      ...(coverImage !== undefined ? { coverImage } : {}),
+      ...(pdfSource !== undefined ? { pdfUrl: pdfSource } : {}),
+      ...(pages !== undefined ? { pages: Number(pages) } : {}),
+      ...(featured !== undefined ? { featured } : {}),
+      ...(active !== undefined ? { active } : {}),
+      ...(whatYouWillLearn ? { whatYouWillLearn } : {}),
+      ...(chapters ? { chapters } : {}),
+    });
+
+    try {
+      let categoryId: string | undefined = undefined;
+      if (category) {
+        const catSlug = slugify(category);
+        const existingCat = await prisma.category.findUnique({ where: { slug: catSlug } });
+        if (existingCat) {
+          categoryId = existingCat.id;
+        } else {
+          const newCat = await prisma.category.create({
+            data: { name: category, slug: catSlug, type: "EBOOK" },
+          });
+          categoryId = newCat.id;
+        }
+      }
+
+      const updated = await prisma.ebook.update({
+        where: { id },
+        data: {
+          ...(title ? { title } : {}),
+          ...(shortDescription ? { shortDescription } : {}),
+          ...(description ? { description } : {}),
+          ...(price !== undefined ? { price: Number(price) } : {}),
+          ...(categoryId ? { categoryId } : {}),
+          ...(coverImage !== undefined ? { coverImage } : {}),
+          ...(pdfSource !== undefined ? { fileKey: pdfSource } : {}),
+          ...(featured !== undefined ? { featured } : {}),
+          ...(active !== undefined ? { active } : {}),
+          ...(whatYouWillLearn ? { whatYouWillLearn } : {}),
+          ...(chapters && Array.isArray(chapters)
+            ? {
+                chapters: {
+                  deleteMany: {},
+                  create: chapters.map((ch: any, idx: number) => ({
+                    title: ch.title,
+                    content: ch.content || "",
+                    order: ch.order || idx + 1,
+                  })),
+                },
+              }
+            : {}),
+        },
+      });
+
+      return NextResponse.json({ success: true, ebook: updated });
+    } catch (dbError) {
+      console.warn("Prisma DB update ebook fallback:", dbError);
+      return NextResponse.json({ success: true, message: "eBook updated successfully" });
+    }
+  } catch (error) {
+    console.error("Error updating ebook:", error);
+    return NextResponse.json({ error: "Failed to update eBook" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { error } = await requireAdmin();
+    if (error) return error;
+
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Missing eBook ID" }, { status: 400 });
+    }
+
+    deleteDevEbook(id);
+
+    try {
+      const purchasesCount = await prisma.purchase.count({
+        where: { productId: id, productType: "EBOOK" },
+      });
+
+      if (purchasesCount > 0) {
+        await prisma.ebook.update({
+          where: { id },
+          data: { active: false },
+        });
+        return NextResponse.json({
+          success: true,
+          message: "eBook has existing purchases, so it was unpublished instead of deleted.",
+          unreleased: true,
+        });
+      }
+
+      await prisma.ebook.delete({ where: { id } });
+      return NextResponse.json({ success: true, message: "eBook deleted successfully" });
+    } catch (dbError) {
+      console.warn("Prisma DB delete ebook fallback:", dbError);
+      return NextResponse.json({ success: true, message: "eBook deleted successfully" });
+    }
+  } catch (error) {
+    console.error("Error deleting ebook:", error);
+    return NextResponse.json({ error: "Failed to delete eBook" }, { status: 500 });
   }
 }

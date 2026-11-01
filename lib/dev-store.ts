@@ -70,11 +70,23 @@ export interface DevPurchase {
   createdAt: string;
 }
 
+export interface DevCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  type?: "EBOOK" | "COURSE" | null;
+  active: boolean;
+  referralAmount?: number | null;
+  createdAt: string;
+}
+
 interface DevStoreData {
   users: DevUser[];
   ebooks: DevEbook[];
   courses: DevCourse[];
   purchases: DevPurchase[];
+  categories: DevCategory[];
 }
 
 let inMemoryStore: DevStoreData | null = null;
@@ -98,6 +110,12 @@ function getInitialData(): DevStoreData {
     ebooks: [],
     courses: [],
     purchases: [],
+    categories: [
+      { id: "cat-1", name: "Technical Analysis", slug: "technical-analysis", description: "Chart patterns, price action, and indicator strategies", type: "COURSE", active: true, referralAmount: 1000, createdAt: new Date().toISOString() },
+      { id: "cat-2", name: "Options Trading", slug: "options-trading", description: "Options Greeks, directional and non-directional systems", type: "COURSE", active: true, referralAmount: 1000, createdAt: new Date().toISOString() },
+      { id: "cat-3", name: "Price Action", slug: "price-action", description: "Pure candlestick and market structure books", type: "EBOOK", active: true, referralAmount: 100, createdAt: new Date().toISOString() },
+      { id: "cat-4", name: "Psychology & Risk", slug: "psychology-and-risk", description: "Trader discipline, position sizing and drawdowns", type: "EBOOK", active: true, referralAmount: 100, createdAt: new Date().toISOString() },
+    ],
   };
 }
 
@@ -114,6 +132,7 @@ function readStore(): DevStoreData {
         ebooks: Array.isArray(parsed.ebooks) ? parsed.ebooks : [],
         courses: Array.isArray(parsed.courses) ? parsed.courses : [],
         purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
+        categories: Array.isArray(parsed.categories) ? parsed.categories : getInitialData().categories,
       };
       return inMemoryStore;
     }
@@ -225,6 +244,23 @@ export function createDevEbook(ebookData: Partial<DevEbook> & { title: string; p
   return newEbook;
 }
 
+export function updateDevEbook(idOrSlug: string, updates: Partial<DevEbook>): DevEbook | undefined {
+  const data = readStore();
+  const idx = data.ebooks.findIndex((e) => e.id === idOrSlug || e.slug === idOrSlug);
+  if (idx === -1) return undefined;
+  data.ebooks[idx] = { ...data.ebooks[idx], ...updates };
+  writeStore(data);
+  return data.ebooks[idx];
+}
+
+export function deleteDevEbook(idOrSlug: string): boolean {
+  const data = readStore();
+  const initialLength = data.ebooks.length;
+  data.ebooks = data.ebooks.filter((e) => e.id !== idOrSlug && e.slug !== idOrSlug);
+  writeStore(data);
+  return data.ebooks.length < initialLength;
+}
+
 // COURSE HELPERS
 export function getDevCourses(): DevCourse[] {
   const data = readStore();
@@ -266,6 +302,82 @@ export function createDevCourse(courseData: Partial<DevCourse> & { title: string
   data.courses = [newCourse, ...data.courses.filter((c) => c.id !== newCourse.id && c.slug !== newCourse.slug)];
   writeStore(data);
   return newCourse;
+}
+
+export function updateDevCourse(idOrSlug: string, updates: Partial<DevCourse>): DevCourse | undefined {
+  const data = readStore();
+  const idx = data.courses.findIndex((c) => c.id === idOrSlug || c.slug === idOrSlug);
+  if (idx === -1) return undefined;
+  data.courses[idx] = { ...data.courses[idx], ...updates };
+  writeStore(data);
+  return data.courses[idx];
+}
+
+export function deleteDevCourse(idOrSlug: string): boolean {
+  const data = readStore();
+  const initialLength = data.courses.length;
+  data.courses = data.courses.filter((c) => c.id !== idOrSlug && c.slug !== idOrSlug);
+  writeStore(data);
+  return data.courses.length < initialLength;
+}
+
+// CATEGORY HELPERS
+export function getDevCategories(): DevCategory[] {
+  const data = readStore();
+  return data.categories || [];
+}
+
+export function getDevCategoryById(id: string): DevCategory | undefined {
+  const data = readStore();
+  return (data.categories || []).find((c) => c.id === id);
+}
+
+export function getDevCategoryBySlug(slug: string): DevCategory | undefined {
+  const data = readStore();
+  return (data.categories || []).find((c) => c.slug === slug);
+}
+
+export function createDevCategory(catData: {
+  name: string;
+  slug?: string;
+  description?: string | null;
+  type?: "EBOOK" | "COURSE" | null;
+  active?: boolean;
+  referralAmount?: number | null;
+}): DevCategory {
+  const data = readStore();
+  const slug = catData.slug || catData.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+  const newCat: DevCategory = {
+    id: `cat-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+    name: catData.name,
+    slug,
+    description: catData.description || null,
+    type: catData.type || null,
+    active: catData.active ?? true,
+    referralAmount: catData.referralAmount ?? null,
+    createdAt: new Date().toISOString(),
+  };
+
+  data.categories = [...(data.categories || []).filter((c) => c.slug !== slug && c.id !== newCat.id), newCat];
+  writeStore(data);
+  return newCat;
+}
+
+export function updateDevCategory(idOrSlug: string, updates: Partial<DevCategory>): DevCategory | undefined {
+  const data = readStore();
+  const idx = (data.categories || []).findIndex((c) => c.id === idOrSlug || c.slug === idOrSlug);
+  if (idx === -1) return undefined;
+  data.categories[idx] = { ...data.categories[idx], ...updates };
+  writeStore(data);
+  return data.categories[idx];
+}
+
+export function deleteDevCategory(idOrSlug: string): boolean {
+  const data = readStore();
+  const initialLength = (data.categories || []).length;
+  data.categories = (data.categories || []).filter((c) => c.id !== idOrSlug && c.slug !== idOrSlug);
+  writeStore(data);
+  return data.categories.length < initialLength;
 }
 
 // PURCHASE HELPERS

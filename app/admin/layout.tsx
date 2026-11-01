@@ -19,6 +19,8 @@ import {
   X,
   LogOut,
   Share2,
+  FolderTree,
+  FileText,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 
@@ -27,6 +29,9 @@ const adminNavItems = [
   { href: "/admin/users", label: "Users & Profiles", icon: Users },
   { href: "/admin/ebooks", label: "eBooks Management", icon: BookOpen },
   { href: "/admin/courses", label: "Courses Management", icon: GraduationCap },
+  { href: "/admin/strategies", label: "Trading Strategies", icon: TrendingUp },
+  { href: "/admin/articles", label: "Articles & Blog", icon: FileText },
+  { href: "/admin/categories", label: "Categories", icon: FolderTree },
   { href: "/admin/orders", label: "Orders & Transactions", icon: ShoppingBag },
   { href: "/admin/referrals", label: "Referral Engine", icon: Share2 },
   { href: "/admin/withdrawals", label: "UPI Withdrawals", icon: ArrowDownToLine },

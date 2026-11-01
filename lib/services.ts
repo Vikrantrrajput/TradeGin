@@ -18,7 +18,7 @@ export async function getSettingNumber(key: string, defaultValue: number): Promi
 }
 
 export async function getReferralSettings() {
-  const [ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypesRaw, commissionPercent] =
+  const [ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypesRaw, commissionPercent, programEnabledRaw] =
     await Promise.all([
       getSettingNumber("ebook_referral_amount", 100),
       getSettingNumber("course_referral_amount", 1000),
@@ -26,6 +26,7 @@ export async function getReferralSettings() {
       getSettingNumber("min_withdrawal_amount", 200),
       getSetting("referral_eligible_types", '["EBOOK", "COURSE"]'),
       getSettingNumber("referral_commission_percent", 10),
+      getSetting("referral_program_enabled", "true"),
     ]);
 
   let eligibleTypes: string[] = ["EBOOK", "COURSE"];
@@ -33,7 +34,9 @@ export async function getReferralSettings() {
     eligibleTypes = JSON.parse(eligibleTypesRaw);
   } catch {}
 
-  return { ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypes, commissionPercent };
+  const enabled = programEnabledRaw !== "false";
+
+  return { ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypes, commissionPercent, enabled };
 }
 
 // ============================================================
@@ -141,6 +144,9 @@ export async function processReferralReward(
 
     const settings = await getReferralSettings();
 
+    // Check if referral program is active
+    if (!settings.enabled) return;
+
     // Check if this product type is eligible
     if (!settings.eligibleTypes.includes(productType)) return;
 
@@ -160,18 +166,45 @@ export async function processReferralReward(
     });
     if (existingCredit) return;
 
-    // Get referrer
+    // Get referrer (strict self-referral prevention guard)
     const referrer = await tx.user.findUnique({
       where: { id: buyer.referredById },
       select: { id: true, name: true },
     });
-    if (!referrer) return;
+    if (!referrer || referrer.id === buyerId) return;
 
     // Determine reward amount: commission percent (default 10%)
     const percent = settings.commissionPercent || 10;
     let rewardAmount = Math.max(0, Math.round((finalPrice * percent) / 100));
 
-    // Check product-level override
+    // Check category-level override
+    try {
+      const purchaseRecord = await tx.purchase.findUnique({
+        where: { id: purchaseId },
+        select: { productId: true, productType: true },
+      });
+      if (purchaseRecord?.productId) {
+        if (purchaseRecord.productType === "COURSE") {
+          const course = await tx.course.findFirst({
+            where: { OR: [{ id: purchaseRecord.productId }, { slug: purchaseRecord.productId }] },
+            include: { category: true },
+          });
+          if (course?.category?.referralAmount) {
+            rewardAmount = Number(course.category.referralAmount);
+          }
+        } else if (purchaseRecord.productType === "EBOOK") {
+          const ebook = await tx.ebook.findFirst({
+            where: { OR: [{ id: purchaseRecord.productId }, { slug: purchaseRecord.productId }] },
+            include: { category: true },
+          });
+          if (ebook?.category?.referralAmount) {
+            rewardAmount = Number(ebook.category.referralAmount);
+          }
+        }
+      }
+    } catch {}
+
+    // Check product-level override and eligibility
     try {
       const purchaseRecord = await tx.purchase.findUnique({
         where: { id: purchaseId },
@@ -181,21 +214,32 @@ export async function processReferralReward(
         const eligibility = await tx.referralEligibility.findUnique({
           where: { productId: purchaseRecord.productId },
         });
-        if (eligibility?.rewardOverride) {
-          rewardAmount = Number(eligibility.rewardOverride);
+        if (eligibility) {
+          // Strict Eligibility Guard: If marked ineligible, award zero referral reward
+          if (!eligibility.eligible) {
+            return;
+          }
+          if (eligibility.rewardOverride) {
+            rewardAmount = Number(eligibility.rewardOverride);
+          }
         }
       }
     } catch {}
 
+    // Strict Margin Guardrail: Referral commission can NEVER exceed the actual collected amount paid
+    rewardAmount = Math.max(0, Math.min(rewardAmount, finalPrice));
+
     if (rewardAmount <= 0) return;
 
-    // Create or update referral record atomically
+    // Create or update referral record atomically with snapshot metadata
     if (existingReferral) {
       await tx.referral.update({
         where: { id: existingReferral.id },
         data: {
           purchaseId,
           rewardAmount: new Decimal(rewardAmount),
+          commissionRate: new Decimal(percent),
+          commissionableAmount: new Decimal(finalPrice),
           status: ReferralStatus.REWARDED,
           rewardedAt: new Date(),
         },
@@ -207,6 +251,8 @@ export async function processReferralReward(
           referredUserId: buyerId,
           purchaseId,
           rewardAmount: new Decimal(rewardAmount),
+          commissionRate: new Decimal(percent),
+          commissionableAmount: new Decimal(finalPrice),
           status: ReferralStatus.REWARDED,
           rewardedAt: new Date(),
         },

@@ -21,6 +21,10 @@ interface CouponItem {
   discountValue: number;
   usageCount: number;
   usageLimit: number;
+  perUserLimit?: number;
+  maxDiscountAmount?: number | null;
+  startsAt?: string | null;
+  expiresAt?: string | null;
   active: boolean;
   minOrderValue: number;
 }
@@ -37,6 +41,10 @@ export default function AdminCouponsPage() {
   const [discountValue, setDiscountValue] = useState<number>(100);
   const [minOrderValue, setMinOrderValue] = useState<number>(500);
   const [usageLimit, setUsageLimit] = useState<number>(100);
+  const [perUserLimit, setPerUserLimit] = useState<number>(1);
+  const [maxDiscountAmount, setMaxDiscountAmount] = useState<string>("");
+  const [startsAt, setStartsAt] = useState<string>("");
+  const [expiresAt, setExpiresAt] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
   const fetchCoupons = useCallback(async () => {
@@ -107,6 +115,10 @@ export default function AdminCouponsPage() {
           discountValue: Number(discountValue),
           minOrderValue: Number(minOrderValue),
           usageLimit: Number(usageLimit),
+          perUserLimit: Number(perUserLimit) || 1,
+          maxDiscountAmount: maxDiscountAmount ? Number(maxDiscountAmount) : null,
+          startsAt: startsAt ? new Date(startsAt).toISOString() : null,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
         }),
       });
       const data = await res.json();
@@ -114,6 +126,10 @@ export default function AdminCouponsPage() {
         setFeedback({ text: `Coupon ${code.toUpperCase()} created successfully!`, type: "success" });
         setShowAddModal(false);
         setCode("");
+        setMaxDiscountAmount("");
+        setStartsAt("");
+        setExpiresAt("");
+        setPerUserLimit(1);
         fetchCoupons();
       } else {
         setFeedback({ text: data.error || "Failed to create coupon", type: "error" });
@@ -358,6 +374,62 @@ export default function AdminCouponsPage() {
                     min={1}
                     value={usageLimit}
                     onChange={(e) => setUsageLimit(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Per-User Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={perUserLimit}
+                    onChange={(e) => setPerUserLimit(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    placeholder="1"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Max Discount Cap (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={maxDiscountAmount}
+                    onChange={(e) => setMaxDiscountAmount(e.target.value)}
+                    placeholder="e.g. 500 (optional)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Valid From (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={startsAt}
+                    onChange={(e) => setStartsAt(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                    Expires On (optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={expiresAt}
+                    onChange={(e) => setExpiresAt(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>

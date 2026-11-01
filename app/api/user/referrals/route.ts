@@ -1,4 +1,4 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getUserAvailableBalance } from "@/lib/services";
@@ -81,6 +81,12 @@ export async function GET(req: NextRequest) {
       });
     } catch (dbError) {
       console.warn("DB offline for referrals GET:", dbError);
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Unable to load referral data." },
+          { status: 503 }
+        );
+      }
       return NextResponse.json({
         success: true,
         referrals: [],

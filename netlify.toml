@@ -1,0 +1,19 @@
+# TradeGin — Netlify Production Configuration (Free Tier Deployment)
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # Standard Node.js serverless functions (avoids edge runtime bcrypt/crypto restrictions)
+  NEXT_USE_NETLIFY_EDGE = "false"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    X-XSS-Protection = "1; mode=block"
+

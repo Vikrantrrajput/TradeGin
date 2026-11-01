@@ -1,13 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { requestWithdrawal, getUserAvailableBalance, getSettingNumber } from "@/lib/services";
-import { z } from "zod";
-
-const withdrawalRequestSchema = z.object({
-  amount: z.number().positive(),
-  upiId: z.string().regex(/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/, "Invalid UPI ID"),
-});
+import { getUserAvailableBalance, getSettingNumber } from "@/lib/services";
 
 export async function GET(req: NextRequest) {
   try {
@@ -34,6 +28,12 @@ export async function GET(req: NextRequest) {
         withdrawals,
       });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Unable to load wallet balance." },
+          { status: 503 }
+        );
+      }
       return NextResponse.json({
         success: true,
         balance: 0,
@@ -48,51 +48,18 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  try {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body = await req.json();
-    const parsed = withdrawalRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid withdrawal request" },
-        { status: 400 }
-      );
-    }
-
-    const { amount, upiId } = parsed.data;
-    const userId = session.user.id;
-
-    try {
-      const result = await requestWithdrawal(userId, amount, upiId);
-      if (!result.success) {
-        return NextResponse.json({ error: result.error }, { status: 400 });
-      }
-
-      return NextResponse.json({
-        success: true,
-        message: "Withdrawal request submitted successfully",
-        withdrawal: result.withdrawal,
-      });
-
-    } catch (dbError) {
-      console.error("Withdrawal request failed:", dbError);
-
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "Unable to process your withdrawal right now. No withdrawal confirmation was received. Please try again later.",
-        },
-        { status: 503 }
-      );
-    }
-
-  } catch (error) {
-    console.error("Create withdrawal error:", error);
-    return NextResponse.json({ error: "Unable to process withdrawal request" }, { status: 500 });
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  // Phase 1 Controlled Launch: Withdrawal initiation is disabled server-side.
+  // Referral earnings and historical ledger records remain fully intact.
+  return NextResponse.json(
+    {
+      error: "Withdrawals will be enabled after the payout system is launched.",
+      code: "WITHDRAWALS_DISABLED_PHASE_1",
+    },
+    { status: 403 }
+  );
 }

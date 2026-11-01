@@ -56,6 +56,12 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({ success: true, orders: results });
     } catch {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Unable to load orders." },
+          { status: 503 }
+        );
+      }
       // Fallback to local dev store
       const purchases = readStorePurchases();
       const users = readStoreUsers();

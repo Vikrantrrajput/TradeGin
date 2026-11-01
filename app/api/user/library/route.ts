@@ -25,6 +25,12 @@ export async function GET() {
       });
     } catch (dbErr) {
       console.warn("DB purchase query failed in library route:", dbErr);
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Unable to load library." },
+          { status: 503 }
+        );
+      }
     }
 
     // 2. In non-production, gather dev-store purchases with paymentStatus === PAID

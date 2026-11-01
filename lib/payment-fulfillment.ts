@@ -92,6 +92,7 @@ export async function fulfillRazorpayPayment(
   // 1. Locate existing Purchase record in PostgreSQL or Dev Store
   let purchase: any = null;
   let isDbRecord = false;
+  let dbErrorOccurred = false;
 
   try {
     purchase = await prisma.purchase.findFirst({
@@ -106,7 +107,17 @@ export async function fulfillRazorpayPayment(
     });
     if (purchase) isDbRecord = true;
   } catch (dbErr) {
-    console.warn("DB lookup in payment fulfillment encountered issue, checking local store:", dbErr);
+    dbErrorOccurred = true;
+    console.warn("DB lookup in payment fulfillment encountered issue:", dbErr);
+  }
+
+  const isProduction = process.env.NODE_ENV === "production";
+  if (dbErrorOccurred && (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test"))) {
+    return {
+      success: false,
+      error: "Persistent database unavailable for payment fulfillment. Operation failed closed.",
+      statusCode: 503,
+    };
   }
 
   if (!purchase) {
@@ -215,6 +226,34 @@ export async function fulfillRazorpayPayment(
           where: { id: purchase.id },
         });
 
+        // Record coupon usage and atomically increment usage quota
+        if (freshPurchase.couponCode) {
+          const appliedCoupon = await tx.coupon.findUnique({
+            where: { code: freshPurchase.couponCode },
+          });
+          if (appliedCoupon) {
+            const existingUsage = await tx.couponUsage.findFirst({
+              where: { purchaseId: freshPurchase.id },
+            });
+            if (!existingUsage) {
+              await tx.couponUsage.create({
+                data: {
+                  couponId: appliedCoupon.id,
+                  userId: freshPurchase.userId,
+                  purchaseId: freshPurchase.id,
+                },
+              });
+
+              await tx.coupon.update({
+                where: { id: appliedCoupon.id },
+                data: {
+                  usageCount: { increment: 1 },
+                },
+              });
+            }
+          }
+        }
+
         // Attribute and credit referral reward inside the transaction
         await processReferralReward(
           freshPurchase.userId,
@@ -252,6 +291,15 @@ export async function fulfillRazorpayPayment(
       };
     }
   } else {
+    // Dev-store fallback: Strictly prohibited in production or for real payment gateway orders
+    if (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test")) {
+      return {
+        success: false,
+        error: "Persistent database required for payment fulfillment. In-memory fulfillment rejected.",
+        statusCode: 503,
+      };
+    }
+
     // Dev-store atomic update fallback
     const devCurrent = getDevPurchaseByOrderId(razorpayOrderId) || purchase;
     if (devCurrent.paymentStatus === "PAID") {
@@ -342,6 +390,7 @@ export async function handleRazorpayRefund(
   // 2. Locate associated Purchase
   let purchase: any = null;
   let isDbRecord = false;
+  let dbErrorOccurred = false;
 
   try {
     purchase = await prisma.purchase.findFirst({
@@ -354,7 +403,17 @@ export async function handleRazorpayRefund(
     });
     if (purchase) isDbRecord = true;
   } catch (err) {
+    dbErrorOccurred = true;
     console.warn("DB error looking up purchase for refund:", err);
+  }
+
+  const isProduction = process.env.NODE_ENV === "production";
+  if (dbErrorOccurred && (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test"))) {
+    return {
+      success: false,
+      error: "Persistent database unavailable for refund verification. Operation failed closed.",
+      statusCode: 503,
+    };
   }
 
   // Fallback: If not found by payment ID in DB directly, resolve order via Razorpay API if configured
@@ -383,23 +442,21 @@ export async function handleRazorpayRefund(
     return { success: false, error: "Associated purchase for refund not found", statusCode: 404 };
   }
 
-  const refundRupees = refundAmountPaise / 100;
-  const originalFinalPrice = Number(purchase.finalPrice);
+  const refundAmountDecimal = new Decimal(refundAmountPaise).dividedBy(100);
 
   // 3. PostgreSQL Durable Transaction with Deduplication & Atomic Increment
   if (isDbRecord) {
     try {
       const txResult = await prisma.$transaction(async (tx) => {
-        // Step A: If purchase is already fully refunded, return idempotent success
+        // Concurrency lock: Acquire row-level pessimistic lock on the Purchase record
+        // to serialize concurrent refund attempts for this purchase and eliminate stale reads.
+        await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${purchase.id} FOR UPDATE`;
+
         const freshPurchase = await tx.purchase.findUniqueOrThrow({
           where: { id: purchase.id },
         });
 
-        if (freshPurchase.paymentStatus === PaymentStatus.REFUNDED) {
-          return { idempotent: true };
-        }
-
-        // Step B: Check if this specific refund ID was ALREADY recorded in RefundRecord
+        // Step A: Check if this specific refund ID was ALREADY recorded in RefundRecord (idempotent duplicate)
         const existingRefund = await tx.refundRecord.findUnique({
           where: { razorpayRefundId: refundId },
         });
@@ -409,70 +466,99 @@ export async function handleRazorpayRefund(
           return { idempotent: true };
         }
 
-        // Step C: Record the new RefundRecord (unique constraint prevents concurrent double-insert)
+        // Step B: Calculate remaining refundable balance using exact Decimal arithmetic
+        const currentRefundedDecimal = new Decimal(freshPurchase.refundedAmount || 0);
+        const finalPriceDecimal = new Decimal(freshPurchase.finalPrice);
+        const remainingRefundableDecimal = finalPriceDecimal.minus(currentRefundedDecimal);
+
+        // Step C: Reject any refund exceeding the remaining balance (no silent capping)
+        if (
+          freshPurchase.paymentStatus === PaymentStatus.REFUNDED ||
+          refundAmountDecimal.greaterThan(remainingRefundableDecimal)
+        ) {
+          const overRefundErr: any = new Error(
+            `OVER_REFUND_REJECTED: Refund amount ₹${refundAmountDecimal.toFixed(2)} exceeds remaining refundable balance ₹${remainingRefundableDecimal.greaterThan(0) ? remainingRefundableDecimal.toFixed(2) : "0.00"} (total price: ₹${finalPriceDecimal.toFixed(2)}, already refunded: ₹${currentRefundedDecimal.toFixed(2)})`
+          );
+          overRefundErr.code = "OVER_REFUND_REJECTED";
+          overRefundErr.statusCode = 400;
+          throw overRefundErr;
+        }
+
+        // Step D: Record the new RefundRecord (unique constraint prevents concurrent double-insert)
         await tx.refundRecord.create({
           data: {
             purchaseId: purchase.id,
             razorpayRefundId: refundId,
-            amount: new Decimal(refundRupees),
+            amount: refundAmountDecimal,
             status: "processed",
           },
         });
 
-        // Step D: Atomically increment the purchase's refundedAmount
-        const updatedPurchase = await tx.purchase.update({
+        // Step E: Update purchase's refundedAmount and paymentStatus atomically
+        const nextRefundedDecimal = currentRefundedDecimal.plus(refundAmountDecimal);
+        const isFullRefund = nextRefundedDecimal.greaterThanOrEqualTo(finalPriceDecimal);
+
+        await tx.purchase.update({
           where: { id: purchase.id },
           data: {
-            refundedAmount: { increment: new Decimal(refundRupees) },
+            refundedAmount: nextRefundedDecimal,
+            ...(isFullRefund
+              ? {
+                  paymentStatus: PaymentStatus.REFUNDED,
+                  refundedAt: new Date(),
+                }
+              : {
+                  paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
+                }),
           },
         });
 
-        const totalRefunded = Number(updatedPurchase.refundedAmount);
-        const isFullRefund = totalRefunded >= originalFinalPrice;
-
         if (isFullRefund) {
-          // Transition purchase to fully REFUNDED
-          await tx.purchase.update({
-            where: { id: purchase.id },
-            data: {
-              paymentStatus: PaymentStatus.REFUNDED,
-              refundedAt: new Date(),
-            },
-          });
-
           // Reverse referral commission upon full refund (idempotent inside reverseReferralReward)
           await reverseReferralReward(purchase.id, tx);
+
+          // Restore coupon quota on full refund if coupon was used
+          if (freshPurchase.couponCode) {
+            const appliedCoupon = await tx.coupon.findUnique({
+              where: { code: freshPurchase.couponCode },
+            });
+            if (appliedCoupon) {
+              const usageDeleted = await tx.couponUsage.deleteMany({
+                where: { purchaseId: purchase.id },
+              });
+              if (usageDeleted.count > 0 && appliedCoupon.usageCount > 0) {
+                await tx.coupon.update({
+                  where: { id: appliedCoupon.id },
+                  data: {
+                    usageCount: { decrement: usageDeleted.count },
+                  },
+                });
+              }
+            }
+          }
 
           // User notification for full refund
           await tx.notification.create({
             data: {
               userId: purchase.userId,
               title: "Purchase Refunded ℹ️",
-              message: `Your payment of ₹${originalFinalPrice} has been fully refunded (Refund ID: ${refundId}).`,
+              message: `Your payment of ₹${finalPriceDecimal.toFixed(2)} has been fully refunded (Refund ID: ${refundId}).`,
               type: NotificationType.PURCHASE,
             },
           });
         } else {
-          // Partial refund: update status to PARTIALLY_REFUNDED
-          await tx.purchase.update({
-            where: { id: purchase.id },
-            data: {
-              paymentStatus: PaymentStatus.PARTIALLY_REFUNDED,
-            },
-          });
-
           // User notification for partial refund (commissions NOT clawed back on partial refunds)
           await tx.notification.create({
             data: {
               userId: purchase.userId,
               title: "Partial Refund Processed ℹ️",
-              message: `A partial refund of ₹${refundRupees} has been processed for your order (Refund ID: ${refundId}). Total refunded: ₹${totalRefunded.toFixed(2)}.`,
+              message: `A partial refund of ₹${refundAmountDecimal.toFixed(2)} has been processed for your order (Refund ID: ${refundId}). Total refunded: ₹${nextRefundedDecimal.toFixed(2)}.`,
               type: NotificationType.PURCHASE,
             },
           });
         }
 
-        return { idempotent: false, isFullRefund, totalRefunded };
+        return { idempotent: false, isFullRefund, totalRefunded: nextRefundedDecimal.toString() };
       });
 
       return { success: true, idempotent: txResult.idempotent };
@@ -480,6 +566,13 @@ export async function handleRazorpayRefund(
       if (txErr?.code === "P2002") {
         // Unique constraint violation on razorpayRefundId from concurrent worker
         return { success: true, idempotent: true };
+      }
+      if (txErr?.code === "OVER_REFUND_REJECTED") {
+        return {
+          success: false,
+          error: txErr.message,
+          statusCode: 400,
+        };
       }
       console.error("Database transaction error during refund handling:", txErr);
       return {
@@ -489,24 +582,44 @@ export async function handleRazorpayRefund(
       };
     }
   } else {
-    // Dev-store fallback with refundIds deduplication
-    const devPurchase = getDevPurchaseByOrderId(purchase.razorpayOrderId) || purchase;
-    if (devPurchase.paymentStatus === "REFUNDED") {
-      return { success: true, idempotent: true };
+    // Dev-store fallback: Strictly prohibited in production or for real payment gateway refunds
+    if (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test")) {
+      return {
+        success: false,
+        error: "Persistent database required for refund processing. In-memory refund rejected.",
+        statusCode: 503,
+      };
     }
+
+    // Dev-store fallback with refundIds deduplication & over-refund protection
+    const devPurchase = getDevPurchaseByOrderId(purchase.razorpayOrderId) || purchase;
 
     const currentRefundIds: string[] = devPurchase.refundIds || [];
     if (currentRefundIds.includes(refundId)) {
       return { success: true, idempotent: true };
     }
 
-    const currentRefunded = Number(devPurchase.refundedAmount || 0);
-    const newTotalRefunded = currentRefunded + refundRupees;
-    const isFullRefund = newTotalRefunded >= originalFinalPrice;
+    const currentRefundedDecimal = new Decimal(devPurchase.refundedAmount || 0);
+    const finalPriceDecimal = new Decimal(devPurchase.finalPrice);
+    const remainingRefundableDecimal = finalPriceDecimal.minus(currentRefundedDecimal);
+
+    if (
+      devPurchase.paymentStatus === "REFUNDED" ||
+      refundAmountDecimal.greaterThan(remainingRefundableDecimal)
+    ) {
+      return {
+        success: false,
+        error: `OVER_REFUND_REJECTED: Refund amount ₹${refundAmountDecimal.toFixed(2)} exceeds remaining refundable balance ₹${remainingRefundableDecimal.greaterThan(0) ? remainingRefundableDecimal.toFixed(2) : "0.00"} (total price: ₹${finalPriceDecimal.toFixed(2)}, already refunded: ₹${currentRefundedDecimal.toFixed(2)})`,
+        statusCode: 400,
+      };
+    }
+
+    const nextRefundedDecimal = currentRefundedDecimal.plus(refundAmountDecimal);
+    const isFullRefund = nextRefundedDecimal.greaterThanOrEqualTo(finalPriceDecimal);
 
     updateDevPurchase(purchase.id, {
       paymentStatus: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
-      refundedAmount: newTotalRefunded,
+      refundedAmount: nextRefundedDecimal.toNumber(),
       refundIds: [...currentRefundIds, refundId],
       ...(isFullRefund ? { refundedAt: new Date().toISOString() } : {}),
     });
@@ -545,6 +658,7 @@ export async function handleRazorpayPaymentFailed(
 
   let purchase: any = null;
   let isDbRecord = false;
+  let dbErrorOccurred = false;
 
   try {
     purchase = await prisma.purchase.findFirst({
@@ -557,7 +671,16 @@ export async function handleRazorpayPaymentFailed(
     });
     if (purchase) isDbRecord = true;
   } catch (err) {
+    dbErrorOccurred = true;
     console.warn("DB error looking up purchase for failed payment:", err);
+  }
+
+  const isProduction = process.env.NODE_ENV === "production";
+  if (dbErrorOccurred && (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test"))) {
+    return {
+      success: false,
+      error: "Persistent database unavailable for failed payment processing.",
+    };
   }
 
   if (!purchase && razorpayOrderId) {
@@ -632,6 +755,12 @@ export async function handleRazorpayPaymentFailed(
       return { success: false, error: err?.message || "Failed to update purchase" };
     }
   } else {
+    if (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test")) {
+      return {
+        success: false,
+        error: "Persistent database required for failed payment record. In-memory update rejected.",
+      };
+    }
     updateDevPurchase(purchase.id, {
       paymentStatus: "FAILED",
       razorpayPaymentId: razorpayPaymentId || purchase.razorpayPaymentId,

@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test:payment": "tsx scripts/test-razorpay-fulfillment.ts"
+    "test:payment": "tsx scripts/test-razorpay-fulfillment.ts",
+    "test:seed": "tsx scripts/test-seed-hardening.ts",
+    "bootstrap:admin": "tsx scripts/bootstrap-admin.ts"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",

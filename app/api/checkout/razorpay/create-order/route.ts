@@ -3,13 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { razorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { processReferralReward } from "@/lib/services";
-import {
-  getDevEbookById,
-  getDevEbookBySlug,
-  getDevCourseById,
-  getDevCourseBySlug,
-  createDevPurchase,
-} from "@/lib/dev-store";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const createOrderSchema = z.object({
@@ -21,89 +15,20 @@ const createOrderSchema = z.object({
   productSlug: z.string().optional(),
 });
 
-const fallbackCatalog: Record<
-  string,
-  { title: string; price: number; type: "EBOOK" | "COURSE"; slug: string }
-> = {
-  "eb-1": {
-    title: "Mastering Price Action Trading in Indian Markets",
-    price: 499,
-    type: "EBOOK",
-    slug: "mastering-price-action-trading",
-  },
-  "eb-2": {
-    title: "The Ultimate Guide to Options Greeks & Strategies",
-    price: 699,
-    type: "EBOOK",
-    slug: "options-greeks-strategies",
-  },
-  "eb-3": {
-    title: "Risk Management & The Disciplined Trader's Mindset",
-    price: 399,
-    type: "EBOOK",
-    slug: "risk-management-mindset",
-  },
-  "eb-4": {
-    title: "Technical Indicators Decoded: RSI, MACD & EMA Systems",
-    price: 449,
-    type: "EBOOK",
-    slug: "technical-indicators-decoded",
-  },
-  "eb-5": {
-    title: "Swing Trading Strategies for Indian Equities",
-    price: 549,
-    type: "EBOOK",
-    slug: "swing-trading-strategies-equities",
-  },
-  "eb-6": {
-    title: "Candlestick Patterns Encyclopedia",
-    price: 599,
-    type: "EBOOK",
-    slug: "candlestick-patterns-encyclopedia",
-  },
-  "eb-generic": {
-    title: "TradeGin Trading Guide",
-    price: 499,
-    type: "EBOOK",
-    slug: "mastering-price-action-trading",
-  },
-  "cs-1": {
-    title: "Complete Stock Market & Price Action Masterclass",
-    price: 2499,
-    type: "COURSE",
-    slug: "complete-stock-market-masterclass",
-  },
-  "cs-2": {
-    title: "Bank Nifty & Nifty Intraday Options Playbook",
-    price: 2999,
-    type: "COURSE",
-    slug: "bank-nifty-options-playbook",
-  },
-  "cs-3": {
-    title: "Advanced Institutional Order Flow & Volume Profile",
-    price: 3499,
-    type: "COURSE",
-    slug: "institutional-order-flow",
-  },
-  "cs-4": {
-    title: "Algorithmic & Systematic Trading for Beginners",
-    price: 2799,
-    type: "COURSE",
-    slug: "systematic-trading-beginners",
-  },
-  "cs-generic": {
-    title: "Complete Stock Market Masterclass",
-    price: 2499,
-    type: "COURSE",
-    slug: "complete-stock-market-masterclass",
-  },
-};
-
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Please log in to purchase" }, { status: 401 });
+    }
+
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`checkout_order:${session.user.id || clientIp}`, { limit: 15, windowMs: 60000, failClosed: true });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many checkout requests. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": rateLimit.retryAfterSeconds.toString() } }
+      );
     }
 
     const body = await req.json();
@@ -115,73 +40,58 @@ export async function POST(req: NextRequest) {
     const { productId, productType, couponCode } = parsed.data;
     const userId = session.user.id;
 
-    // Fetch product details strictly from Server Authorities: DB -> dev-store -> fallbackCatalog
+    // Fetch product details strictly from PostgreSQL database.
     // Client prices are NEVER trusted to prevent payment gateway bypass & price manipulation attacks.
     let title: string | null = null;
     let price: number | null = null;
     let itemSlug: string = "";
+    let canonicalProductId: string = productId;
 
-    // 1. Check Prisma DB
     try {
       if (productType === "EBOOK") {
         const ebook = await prisma.ebook.findFirst({
-          where: { OR: [{ id: productId }, { slug: productId }] },
+          where: {
+            active: true,
+            OR: [{ id: productId }, { slug: productId }],
+          },
         });
         if (ebook) {
+          canonicalProductId = ebook.id;
           title = ebook.title;
           price = Number(ebook.price);
           itemSlug = ebook.slug;
         }
       } else {
         const course = await prisma.course.findFirst({
-          where: { OR: [{ id: productId }, { slug: productId }] },
+          where: {
+            active: true,
+            OR: [{ id: productId }, { slug: productId }],
+          },
         });
         if (course) {
+          canonicalProductId = course.id;
           title = course.title;
           price = Number(course.price);
           itemSlug = course.slug;
         }
       }
-    } catch {
-      // Prisma DB unavailable, evaluate local dev-store
+    } catch (dbErr) {
+      console.error("Database error querying product for checkout:", dbErr);
+      return NextResponse.json(
+        { error: "Database service temporarily unavailable. Please try again." },
+        { status: 503 }
+      );
     }
 
-    // 2. Check local dev-store if not found yet
-    if (!title) {
-      if (productType === "EBOOK") {
-        const devEb = getDevEbookById(productId) || getDevEbookBySlug(productId);
-        if (devEb) {
-          title = devEb.title;
-          price = devEb.price;
-          itemSlug = devEb.slug;
-        }
-      } else {
-        const devCs = getDevCourseById(productId) || getDevCourseBySlug(productId);
-        if (devCs) {
-          title = devCs.title;
-          price = devCs.price;
-          itemSlug = devCs.slug;
-        }
-      }
-    }
-
-    // 3. Check fallback catalog if not found yet
-    if (!title && fallbackCatalog[productId]) {
-      const catalogItem = fallbackCatalog[productId];
-      title = catalogItem.title;
-      price = catalogItem.price;
-      itemSlug = catalogItem.slug;
-    }
-
-    // If product is still unknown, reject to prevent unauthorized order generation
+    // Reject nonexistent or inactive products
     if (!title || price === null || price <= 0) {
       return NextResponse.json(
-        { error: "Product not found or invalid. Order creation denied." },
+        { error: "Product not found or is currently unavailable." },
         { status: 404 }
       );
     }
 
-    // Check discount coupons
+    // Check discount coupons strictly in PostgreSQL
     let discountAmount = 0;
     if (couponCode) {
       const normalizedCode = couponCode.toUpperCase().trim();
@@ -190,25 +100,70 @@ export async function POST(req: NextRequest) {
           where: { code: normalizedCode },
         });
 
-        if (coupon && coupon.active) {
-          const notExpired = !coupon.expiresAt || new Date(coupon.expiresAt) >= new Date();
-          const limitOk = !coupon.usageLimit || coupon.usageCount < coupon.usageLimit;
-          const minOrderOk = !coupon.minOrderValue || price >= Number(coupon.minOrderValue);
+        if (!coupon || !coupon.active) {
+          return NextResponse.json(
+            { error: "Invalid or inactive coupon code." },
+            { status: 400 }
+          );
+        }
 
-          if (notExpired && limitOk && minOrderOk) {
-            if (coupon.discountType === "PERCENTAGE") {
-              discountAmount = (price * Number(coupon.discountValue)) / 100;
-            } else {
-              discountAmount = Number(coupon.discountValue);
-            }
+        if (coupon.startsAt && new Date(coupon.startsAt) > new Date()) {
+          return NextResponse.json(
+            { error: "This coupon code is not yet active." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.expiresAt && new Date(coupon.expiresAt) < new Date()) {
+          return NextResponse.json(
+            { error: "This coupon code has expired." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.usageLimit && coupon.usageCount >= coupon.usageLimit) {
+          return NextResponse.json(
+            { error: "This coupon has reached its maximum total redemption limit." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.minOrderValue && price < Number(coupon.minOrderValue)) {
+          return NextResponse.json(
+            { error: `A minimum order value of ₹${coupon.minOrderValue} is required to use this coupon.` },
+            { status: 400 }
+          );
+        }
+
+        // Per-user redemption limit guard
+        const userUsageCount = await prisma.couponUsage.count({
+          where: {
+            couponId: coupon.id,
+            userId,
+          },
+        });
+        if (userUsageCount >= (coupon.perUserLimit || 1)) {
+          return NextResponse.json(
+            { error: "You have already reached the maximum redemption limit for this promotional coupon." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.discountType === "PERCENTAGE") {
+          discountAmount = (price * Number(coupon.discountValue)) / 100;
+          if (coupon.maxDiscountAmount) {
+            discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
           }
         } else {
-          if (normalizedCode === "TRADE100") discountAmount = 100;
-          if (normalizedCode === "TRADE200") discountAmount = 200;
+          discountAmount = Number(coupon.discountValue);
         }
-      } catch {
-        if (normalizedCode === "TRADE100") discountAmount = 100;
-        if (normalizedCode === "TRADE200") discountAmount = 200;
+      } catch (couponErr: any) {
+        if (couponErr instanceof Response || couponErr?.status === 400) throw couponErr;
+        console.warn("Coupon validation query error:", couponErr);
+        return NextResponse.json(
+          { error: "Unable to validate coupon. Please try again." },
+          { status: 503 }
+        );
       }
     }
 
@@ -223,7 +178,7 @@ export async function POST(req: NextRequest) {
         const purchase = await prisma.purchase.create({
           data: {
             userId,
-            productId,
+            productId: canonicalProductId,
             productType,
             originalPrice: price,
             discountAmount,
@@ -234,21 +189,38 @@ export async function POST(req: NextRequest) {
           },
         });
         purchaseId = purchase.id;
-      } catch {
-        const devPurchase = createDevPurchase({
-          userId,
-          productId,
-          productType,
-          productTitle: title,
-          productSlug: itemSlug,
-          originalPrice: price,
-          discountAmount,
-          finalPrice: 0,
-          couponCode: couponCode || null,
-          paymentStatus: "PAID",
-          stripePaymentId: freeId,
-        });
-        purchaseId = devPurchase.id;
+
+        // Record coupon usage on free order
+        if (couponCode) {
+          const appliedCoupon = await prisma.coupon.findUnique({
+            where: { code: couponCode.toUpperCase().trim() },
+          });
+          if (appliedCoupon) {
+            await prisma.couponUsage.create({
+              data: {
+                couponId: appliedCoupon.id,
+                userId,
+                purchaseId,
+              },
+            });
+            await prisma.coupon.update({
+              where: { id: appliedCoupon.id },
+              data: { usageCount: { increment: 1 } },
+            });
+          }
+        }
+      } catch (dbErr) {
+        if (process.env.NODE_ENV === "production" || isRazorpayConfigured) {
+          console.error("Database error creating free purchase:", dbErr);
+          return NextResponse.json(
+            { error: "Database unavailable to record free purchase. Please try again later." },
+            { status: 503 }
+          );
+        }
+        return NextResponse.json(
+          { error: "Database unavailable to record free purchase." },
+          { status: 503 }
+        );
       }
 
       try {
@@ -272,7 +244,7 @@ export async function POST(req: NextRequest) {
           receipt: `rcpt_${Date.now().toString().slice(-8)}`,
           notes: {
             userId,
-            productId,
+            productId: canonicalProductId,
             productType,
             couponCode: couponCode || "",
           },
@@ -299,7 +271,7 @@ export async function POST(req: NextRequest) {
         await prisma.purchase.create({
           data: {
             userId,
-            productId,
+            productId: canonicalProductId,
             productType,
             originalPrice: price,
             discountAmount,
@@ -310,21 +282,12 @@ export async function POST(req: NextRequest) {
             stripeSessionId: simOrderId,
           },
         });
-      } catch {
-        createDevPurchase({
-          userId,
-          productId,
-          productType,
-          productTitle: title,
-          productSlug: itemSlug,
-          originalPrice: price,
-          discountAmount,
-          finalPrice,
-          couponCode: couponCode || null,
-          paymentStatus: "PENDING",
-          stripePaymentId: simOrderId,
-          stripeSessionId: simOrderId,
-        });
+      } catch (simErr) {
+        console.error("Failed to create simulated pending order:", simErr);
+        return NextResponse.json(
+          { error: "Database unavailable to record simulated order." },
+          { status: 503 }
+        );
       }
 
       return NextResponse.json({
@@ -348,7 +311,7 @@ export async function POST(req: NextRequest) {
       await prisma.purchase.create({
         data: {
           userId,
-          productId,
+          productId: canonicalProductId,
           productType,
           originalPrice: price,
           discountAmount,
@@ -360,22 +323,12 @@ export async function POST(req: NextRequest) {
           stripeSessionId: razorpayOrder.id,
         },
       });
-    } catch {
-      createDevPurchase({
-        userId,
-        productId,
-        productType,
-        productTitle: title,
-        productSlug: itemSlug,
-        originalPrice: price,
-        discountAmount,
-        finalPrice,
-        couponCode: couponCode || null,
-        paymentStatus: "PENDING",
-        razorpayOrderId: razorpayOrder.id,
-        stripePaymentId: razorpayOrder.id,
-        stripeSessionId: razorpayOrder.id,
-      });
+    } catch (dbErr) {
+      console.error("Database error creating pending purchase for Razorpay order:", dbErr);
+      return NextResponse.json(
+        { error: "Database unavailable to record pending order. Please try again." },
+        { status: 503 }
+      );
     }
 
     const publicRazorpayKey =

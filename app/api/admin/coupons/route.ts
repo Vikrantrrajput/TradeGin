@@ -10,6 +10,10 @@ const createCouponSchema = z.object({
   discountValue: z.number().positive(),
   minOrderValue: z.number().nonnegative().optional().default(0),
   usageLimit: z.number().int().positive().optional().default(100),
+  perUserLimit: z.number().int().positive().optional().default(1),
+  maxDiscountAmount: z.number().positive().optional().nullable(),
+  startsAt: z.string().optional().nullable(),
+  expiresAt: z.string().optional().nullable(),
 });
 
 const patchCouponSchema = z.object({
@@ -48,7 +52,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid coupon data" }, { status: 400 });
     }
 
-    const { code, discountType, discountValue, minOrderValue, usageLimit } = parsed.data;
+    const {
+      code,
+      discountType,
+      discountValue,
+      minOrderValue,
+      usageLimit,
+      perUserLimit,
+      maxDiscountAmount,
+      startsAt,
+      expiresAt,
+    } = parsed.data;
     const normalizedCode = code.toUpperCase().trim();
 
     try {
@@ -60,6 +74,10 @@ export async function POST(req: NextRequest) {
           minOrderValue,
           usageLimit,
           usageCount: 0,
+          perUserLimit: perUserLimit || 1,
+          maxDiscountAmount: maxDiscountAmount ? maxDiscountAmount : null,
+          startsAt: startsAt ? new Date(startsAt) : null,
+          expiresAt: expiresAt ? new Date(expiresAt) : null,
           active: true,
         },
       });
@@ -77,6 +95,10 @@ export async function POST(req: NextRequest) {
         minOrderValue,
         usageLimit,
         usageCount: 0,
+        perUserLimit: perUserLimit || 1,
+        maxDiscountAmount: maxDiscountAmount || null,
+        startsAt: startsAt || null,
+        expiresAt: expiresAt || null,
         active: true,
         createdAt: new Date().toISOString(),
       };

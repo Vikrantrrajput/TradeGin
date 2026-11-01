@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getDevUserByEmail, createDevUser, getDevUserByReferralCode } from "@/lib/dev-store";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import crypto from "crypto";
@@ -18,6 +19,18 @@ function generateReferralCode(): string {
 
 export async function POST(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`register:${clientIp}`, { limit: 5, windowMs: 60000, failClosed: true });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many registration attempts. Please wait a moment and try again." },
+        {
+          status: 429,
+          headers: { "Retry-After": rateLimit.retryAfterSeconds.toString() },
+        }
+      );
+    }
+
     const body = await req.json();
     const parsed = registerBodySchema.safeParse(body);
 
@@ -131,6 +144,12 @@ export async function POST(req: NextRequest) {
         "PostgreSQL database unavailable or unreachable. Falling back to local development store for registration:",
         dbError instanceof Error ? dbError.message : dbError
       );
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Please try again later." },
+          { status: 503 }
+        );
+      }
     }
 
     // Fallback: Save to Local Dev Store when DB is offline

@@ -6,13 +6,13 @@ export interface StrategyCardProps {
   title: string;
   slug: string;
   category: string;
-  timeframe: string;
-  winRate: string;
-  riskReward: string;
-  market: string;
+  timeframe?: string | null;
+  winRate?: string | null;
+  riskReward?: string | null;
+  market?: string | null;
   description: string;
   rules: string[];
-  indicatorBadge?: string;
+  indicatorBadge?: string | null;
   difficulty?: "Beginner" | "Intermediate" | "Advanced";
 }
 
@@ -26,7 +26,7 @@ export function StrategyCard({
   market,
   description,
   rules,
-  indicatorBadge = "Pure Price Action",
+  indicatorBadge,
   difficulty = "Intermediate",
 }: StrategyCardProps) {
   return (
@@ -51,15 +51,15 @@ export function StrategyCard({
         <div className="mt-4 grid grid-cols-3 gap-2 py-2 px-3 rounded-2xl bg-white/5 border border-white/10 text-center">
           <div>
             <span className="text-[10px] uppercase font-semibold text-slate-400 block">Win Rate</span>
-            <span className="text-sm font-black text-emerald-400">{winRate}</span>
+            <span className="text-sm font-black text-emerald-400">{winRate || "Rule-Based"}</span>
           </div>
           <div className="border-x border-white/10">
             <span className="text-[10px] uppercase font-semibold text-slate-400 block">Risk : Reward</span>
-            <span className="text-sm font-black text-cyan-400">{riskReward}</span>
+            <span className="text-sm font-black text-cyan-400">{riskReward || "Dynamic"}</span>
           </div>
           <div>
             <span className="text-[10px] uppercase font-semibold text-slate-400 block">Timeframe</span>
-            <span className="text-sm font-black text-amber-400">{timeframe}</span>
+            <span className="text-sm font-black text-amber-400">{timeframe || "Multi-TF"}</span>
           </div>
         </div>
       </div>
@@ -68,8 +68,12 @@ export function StrategyCard({
       <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 mb-2">
-            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">Market: {market}</span>
-            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">{indicatorBadge}</span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+              Market: {market || "Equities & Indices"}
+            </span>
+            {indicatorBadge && (
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">{indicatorBadge}</span>
+            )}
           </div>
           <p className="text-sm text-slate-600 leading-relaxed">
             {description}

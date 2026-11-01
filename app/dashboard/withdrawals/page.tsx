@@ -104,38 +104,9 @@ export default function WithdrawalsPage() {
       return;
     }
 
-    setLoading(true);
-    try {
-      const res = await fetch("/api/withdrawals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: numAmount, upiId }),
-      });
-      const data = await res.json();
-      if (!res.ok && data.error) {
-        setError(data.error || "Failed to submit withdrawal");
-      } else {
-        setSuccessMessage("Withdrawal request submitted! It will be reviewed within 24-48 hours.");
-        setBalance((prev) => Math.max(0, prev - numAmount));
-        const newRecord: WithdrawalRecord = {
-          id: data.withdrawal?.id || `wd-${Date.now()}`,
-          date: "Just now",
-          amount: `₹${numAmount}`,
-          upiId,
-          status: "PENDING",
-          reference: "Pending Approval",
-        };
-        setWithdrawals([newRecord, ...withdrawals]);
-        setAmount("");
-      }
-
-    } catch {
-      setError(
-        "Unable to submit your withdrawal right now. Please check your connection and try again."
-      );
-    } finally {
-      setLoading(false);
-    }
+    // Phase 1 Controlled Launch: Withdrawal submission is disabled.
+    setError("Withdrawals will be enabled after the payout system is launched in Phase 2. Your referral earnings continue to accumulate safely.");
+    return;
 
   };
 
@@ -144,10 +115,10 @@ export default function WithdrawalsPage() {
       {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-          UPI Payouts & Withdrawals
+          Referral Earnings & Payouts
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Transfer your accumulated referral rewards directly to your bank account via UPI.
+          Track your accumulated referral rewards. Direct UPI payout disbursement will be enabled in Phase 2.
         </p>
       </div>
 
@@ -157,9 +128,20 @@ export default function WithdrawalsPage() {
           {/* Withdrawal Form Box */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm">
             <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <ArrowDownToLine className="w-5 h-5 text-emerald-600" />
-              Request New UPI Payout
+              <ArrowDownToLine className="w-5 h-5 text-slate-400" />
+              UPI Payout Request
             </h2>
+
+            {/* Phase 1 Controlled Launch Informational Banner */}
+            <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-medium flex items-start gap-3">
+              <Clock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
+              <div>
+                <p className="font-bold text-amber-950">Phase 1 Controlled Launch: Payout System Coming Soon</p>
+                <p className="mt-1 text-amber-800 leading-relaxed">
+                  Withdrawal initiation is currently disabled while the automated banking payout system is finalized for Phase 2. Your referral earnings are recorded accurately and continue to accumulate securely in your wallet.
+                </p>
+              </div>
+            </div>
 
             {error && (
               <div className="mb-5 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2.5">
@@ -178,45 +160,43 @@ export default function WithdrawalsPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
                     Amount to Withdraw (in ₹)
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 opacity-50">
                     <button
                       type="button"
-                      onClick={() => setAmount(500)}
-                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md"
+                      disabled
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-400 rounded-md cursor-not-allowed"
                     >
                       ₹500
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAmount(1000)}
-                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md"
+                      disabled
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-400 rounded-md cursor-not-allowed"
                     >
                       ₹1000
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAmount(balance)}
-                      className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-md"
+                      disabled
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-400 rounded-md cursor-not-allowed"
                     >
                       Max (₹{balance})
                     </button>
                   </div>
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold text-sm">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">
                     ₹
                   </span>
                   <input
                     type="number"
-                    min={minThreshold}
-                    max={balance}
+                    disabled
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value ? Number(e.target.value) : "")}
-                    placeholder={`Min. ${minThreshold}`}
-                    className="w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                    placeholder={`Min. ${minThreshold} (Disabled for Phase 1)`}
+                    className="w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 text-slate-400 font-bold cursor-not-allowed"
                   />
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">
@@ -225,33 +205,28 @@ export default function WithdrawalsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">
                   Your UPI ID
                 </label>
                 <input
                   type="text"
-                  required
+                  disabled
                   value={upiId}
-                  onChange={(e) => setUpiId(e.target.value.trim())}
-                  placeholder="e.g. yourname@okhdfcbank or 9876543210@paytm"
-                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  placeholder="UPI payouts will be enabled in Phase 2"
+                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
                 />
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Ensure this UPI ID is linked to your active bank account.
+                  Payout requests will open once the disbursement system is active.
                 </div>
               </div>
 
               <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-75 text-slate-950 font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2"
+                type="button"
+                disabled
+                className="w-full py-3.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2"
               >
-                {loading ? "Submitting..." : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Submit Withdrawal Request</span>
-                  </>
-                )}
+                <Clock className="w-4 h-4" />
+                <span>Withdrawals Opening in Phase 2</span>
               </button>
             </form>
           </div>
@@ -262,7 +237,7 @@ export default function WithdrawalsPage() {
             {withdrawals.length === 0 ? (
               <div className="py-8 text-center border border-dashed border-slate-200 rounded-2xl">
                 <p className="text-xs text-slate-500 font-medium">
-                  No payout requests yet. When you request a referral payout, its processing status and bank UTR reference will appear here.
+                  No payout requests yet. When payout disbursement opens in Phase 2, your requests and bank UTR references will appear here.
                 </p>
               </div>
             ) : (
@@ -305,7 +280,7 @@ export default function WithdrawalsPage() {
         <div className="space-y-6">
           <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Available For Withdrawal
+              Accumulated Referral Earnings
             </span>
             <div className="text-3xl sm:text-4xl font-black text-slate-900 mt-2">
               ₹{balance}
@@ -313,28 +288,28 @@ export default function WithdrawalsPage() {
 
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
               <div className="flex items-center justify-between">
+                <span>Current Status:</span>
+                <span className="font-bold text-amber-600">Phase 1 (Accumulating)</span>
+              </div>
+              <div className="flex items-center justify-between">
                 <span>Minimum Payout:</span>
                 <span className="font-bold text-slate-900">₹{minThreshold}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Processing Time:</span>
-                <span className="font-bold text-emerald-600">24 – 48 Hours</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Transfer Fee:</span>
-                <span className="font-bold text-emerald-600">₹0 (Zero Fee)</span>
+                <span>Disbursement Launch:</span>
+                <span className="font-bold text-emerald-600">Phase 2 Release</span>
               </div>
             </div>
           </div>
 
           <div className="bg-slate-900 text-slate-300 rounded-3xl p-6 border border-slate-800 space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
-              <ShieldCheck className="w-4 h-4" /> Payout Safety Guidelines
+              <ShieldCheck className="w-4 h-4" /> Phase 1 Referral Guidelines
             </div>
             <ul className="text-xs space-y-2 text-slate-400 leading-relaxed list-disc pl-4">
-              <li>P2P transfers are settled directly via standard Indian UPI switches.</li>
-              <li>Ensure the UPI handle matches your bank KYC to avoid bank return bounces.</li>
-              <li>Referral commissions earned through refunded or fraudulent orders are subject to ledger reversal.</li>
+              <li>Referral commissions are credited to your ledger immediately upon verified purchase.</li>
+              <li>Your balance will remain safe and continue accumulating as you refer traders.</li>
+              <li>When the automated disbursement system launches in Phase 2, payouts will be processed to your registered UPI handle.</li>
             </ul>
           </div>
         </div>

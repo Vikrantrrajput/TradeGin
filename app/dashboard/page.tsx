@@ -23,6 +23,8 @@ export default function DashboardOverviewPage() {
   const [copied, setCopied] = useState(false);
 
   const [walletBalance, setWalletBalance] = useState<number>(0);
+  const [recentCourse, setRecentCourse] = useState<any>(null);
+  const [recentEbook, setRecentEbook] = useState<any>(null);
 
   useEffect(() => {
     async function loadWalletBalance() {
@@ -44,7 +46,25 @@ export default function DashboardOverviewPage() {
       }
     }
 
+    async function loadLibraryPreview() {
+      try {
+        const res = await fetch("/api/user/library");
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.courses) && data.courses.length > 0) {
+            setRecentCourse(data.courses[0]);
+          }
+          if (Array.isArray(data?.ebooks) && data.ebooks.length > 0) {
+            setRecentEbook(data.ebooks[0]);
+          }
+        }
+      } catch (err) {
+        console.error("Failed to load user library preview:", err);
+      }
+    }
+
     loadWalletBalance();
+    loadLibraryPreview();
   }, []);
 
 
@@ -222,28 +242,38 @@ export default function DashboardOverviewPage() {
             </Link>
           </div>
 
-          <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-              <PlayCircle className="w-6 h-6" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h4 className="font-bold text-slate-900 text-sm truncate">
-                Complete Stock Market & Price Action Masterclass
-              </h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Next: Lesson 3 - Candlestick Geometry & Real Bodies
-              </p>
-              <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2.5 overflow-hidden">
-                <div className="bg-indigo-600 h-full rounded-full w-[8%]" />
+          {recentCourse ? (
+            <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <PlayCircle className="w-6 h-6" />
               </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-bold text-slate-900 text-sm truncate">
+                  {recentCourse.title}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {recentCourse.category || "Video Masterclass"}
+                </p>
+              </div>
+              <Link
+                href={`/dashboard/courses/${recentCourse.id}`}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-indigo-600 transition-colors shrink-0"
+              >
+                Resume
+              </Link>
             </div>
-            <Link
-              href="/dashboard/courses/cs-1"
-              className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-indigo-600 transition-colors shrink-0"
-            >
-              Resume
-            </Link>
-          </div>
+          ) : (
+            <div className="p-6 rounded-2xl border border-slate-200/80 bg-slate-50/50 text-center">
+              <GraduationCap className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+              <p className="text-xs text-slate-500 mb-3">No in-progress courses enrolled</p>
+              <Link
+                href="/courses"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors"
+              >
+                Browse Courses
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Recent eBook in Library */}
@@ -255,25 +285,38 @@ export default function DashboardOverviewPage() {
             </Link>
           </div>
 
-          <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-              <BookOpen className="w-6 h-6" />
+          {recentEbook ? (
+            <div className="p-4 rounded-2xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <BookOpen className="w-6 h-6" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h4 className="font-bold text-slate-900 text-sm truncate">
+                  {recentEbook.title}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {recentEbook.category || "Trading eBook"}
+                </p>
+              </div>
+              <Link
+                href={`/dashboard/library/ebook/${recentEbook.id}`}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-emerald-600 transition-colors shrink-0"
+              >
+                Read
+              </Link>
             </div>
-            <div className="flex-1 min-w-0">
-              <h4 className="font-bold text-slate-900 text-sm truncate">
-                Mastering Price Action Trading in Indian Markets
-              </h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Chapter 2: Support, Resistance & Liquidity Run Mechanics
-              </p>
+          ) : (
+            <div className="p-6 rounded-2xl border border-slate-200/80 bg-slate-50/50 text-center">
+              <BookOpen className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+              <p className="text-xs text-slate-500 mb-3">No active eBooks in your library</p>
+              <Link
+                href="/ebooks"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors"
+              >
+                Browse eBooks
+              </Link>
             </div>
-            <Link
-              href="/dashboard/library/ebook/eb-1"
-              className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-emerald-600 transition-colors shrink-0"
-            >
-              Read
-            </Link>
-          </div>
+          )}
         </div>
       </div>
     </div>

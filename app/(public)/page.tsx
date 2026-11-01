@@ -19,124 +19,79 @@ import { EbookCard } from "@/components/products/EbookCard";
 import { CourseCard } from "@/components/products/CourseCard";
 import { StrategyCard } from "@/components/products/StrategyCard";
 import { MarketPulseTicker } from "@/components/layout/MarketPulseTicker";
+import { prisma } from "@/lib/db";
 
-const featuredStrategies = [
-  {
-    id: "strat-1",
-    title: "CPR Intraday Bounce & Virgin CPR Scalp",
-    slug: "cpr-intraday-bounce",
-    category: "Intraday Index",
-    timeframe: "5m / 15m",
-    winRate: "72%",
-    riskReward: "1 : 2.2",
-    market: "Nifty & Bank Nifty",
-    difficulty: "Beginner" as const,
-    indicatorBadge: "Pivot Points & 20 EMA",
-    description: "High-probability intraday mean-reversion setup off virgin Central Pivot Range and 20 EMA confluence.",
-    rules: [
-      "Check Daily CPR width: Narrow CPR denotes directional expansion.",
-      "Wait for 5m candle closing back inside the CPR boundary.",
-      "Target opposite CPR boundary or R1/S1 with defined risk.",
-    ],
-  },
-  {
-    id: "strat-2",
-    title: "Smart Money Liquidity Sweep & Fair Value Gap",
-    slug: "smart-money-liquidity-sweep",
-    category: "Price Action",
-    timeframe: "15m",
-    winRate: "69%",
-    riskReward: "1 : 3.0",
-    market: "Index & Liquid Stocks",
-    difficulty: "Advanced" as const,
-    indicatorBadge: "Order Flow & FVG",
-    description: "Enter alongside institutional liquidity sweeps that trap retail breakout buyers above previous day highs.",
-    rules: [
-      "Identify liquidity pool above swing highs or equal highs.",
-      "Observe rapid wick sweep that promptly closes back inside previous range.",
-      "Enter on retest of 15m Fair Value Gap targeting opposite liquidity.",
-    ],
-  },
-  {
-    id: "strat-3",
-    title: "9:20 AM Bank Nifty Delta-Neutral Hedged Straddle",
-    slug: "920-bank-nifty-straddle",
-    category: "Options Selling",
-    timeframe: "Intraday",
-    winRate: "75%",
-    riskReward: "1 : 1.6",
-    market: "Bank Nifty Options",
-    difficulty: "Intermediate" as const,
-    indicatorBadge: "Theta Decay System",
-    description: "Captures morning Implied Volatility crush and intraday Theta decay with algorithmic stop-loss protection.",
-    rules: [
-      "Execute at 09:20 AM: Sell 1 ATM CE and 1 ATM PE.",
-      "Place individual stop-loss at 25% of entry premium.",
-      "Trail the winning leg or close by 3:15 PM.",
-    ],
-  },
-];
+export default async function HomePage() {
+  let featuredEbooks: any[] = [];
+  let featuredCourses: any[] = [];
+  let featuredStrategies: any[] = [];
 
-// Mock/Featured items for homepage display (with fallback data if DB empty)
-const featuredEbooks = [
-  {
-    id: "eb-1",
-    title: "Mastering Price Action Trading in Indian Markets",
-    slug: "mastering-price-action-trading",
-    shortDescription: "Understand pure chart patterns, liquidity sweeps, institutional order blocks, and key breakout strategies for Nifty and Bank Nifty.",
-    price: 499,
-    category: { name: "Price Action", slug: "price-action" },
-    featured: true,
-    chapterCount: 10,
-  },
-  {
-    id: "eb-2",
-    title: "The Ultimate Guide to Options Greeks & Strategies",
-    slug: "options-greeks-strategies",
-    shortDescription: "Decode Delta, Gamma, Theta, and Vega. Master high-probability non-directional option selling and hedging setups.",
-    price: 699,
-    category: { name: "Options Trading", slug: "options-trading" },
-    featured: true,
-    chapterCount: 12,
-  },
-  {
-    id: "eb-3",
-    title: "Risk Management & The Disciplined Trader's Mindset",
-    slug: "risk-management-mindset",
-    shortDescription: "Eliminate emotional revenge trading, calculate exact position sizes, protect capital, and build sustainable trading habits.",
-    price: 399,
-    category: { name: "Psychology", slug: "psychology" },
-    featured: false,
-    chapterCount: 8,
-  },
-];
+  try {
+    const [dbEbooks, dbCourses, dbStrategies] = await Promise.all([
+      prisma.ebook.findMany({
+        where: { active: true, featured: true },
+        include: { category: true, chapters: true },
+        take: 3,
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.course.findMany({
+        where: { active: true, featured: true },
+        include: { category: true, lessons: true },
+        take: 2,
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.strategy.findMany({
+        where: { active: true, featured: true },
+        take: 3,
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
 
-const featuredCourses = [
-  {
-    id: "cs-1",
-    title: "Complete Stock Market & Price Action Masterclass",
-    slug: "complete-stock-market-masterclass",
-    shortDescription: "From basic candlestick analysis to advanced multi-timeframe swing trading. Step-by-step video curriculum with live market chart breakdowns.",
-    price: 2499,
-    category: { name: "Technical Analysis", slug: "technical-analysis" },
-    featured: true,
-    lessonCount: 24,
-    duration: "12.5 hrs",
-  },
-  {
-    id: "cs-2",
-    title: "Bank Nifty & Nifty Intraday Options Playbook",
-    slug: "bank-nifty-options-playbook",
-    shortDescription: "Actionable intraday scalp setups, open interest analysis, CPR pivots, and strike price selection for index options trading.",
-    price: 2999,
-    category: { name: "Options Trading", slug: "options-trading" },
-    featured: true,
-    lessonCount: 18,
-    duration: "9.0 hrs",
-  },
-];
+    featuredEbooks = dbEbooks.map((b) => ({
+      id: b.id,
+      title: b.title,
+      slug: b.slug,
+      shortDescription: b.shortDescription || "",
+      price: Number(b.price),
+      category: {
+        name: b.category?.name || "Trading Guide",
+        slug: b.category?.slug || "trading-guide",
+      },
+      featured: true,
+      chapterCount: b.chapters?.length || 0,
+    }));
 
-export default function HomePage() {
+    featuredCourses = dbCourses.map((c) => ({
+      id: c.id,
+      title: c.title,
+      slug: c.slug,
+      shortDescription: c.shortDescription || "",
+      price: Number(c.price),
+      category: {
+        name: c.category?.name || "Video Masterclass",
+        slug: c.category?.slug || "video-masterclass",
+      },
+      featured: true,
+      lessonCount: c.lessons?.length || 0,
+      duration: "Self-Paced",
+    }));
+    featuredStrategies = dbStrategies.map((s) => ({
+      id: s.id,
+      title: s.title,
+      slug: s.slug,
+      category: s.category,
+      timeframe: s.timeframe,
+      winRate: s.winRate,
+      riskReward: s.riskReward,
+      market: s.market,
+      description: s.description,
+      rules: s.rules || [],
+      indicatorBadge: s.indicatorBadge || "Pure Price Action",
+      difficulty: s.difficulty as any,
+    }));
+  } catch (err) {
+    console.warn("Homepage featured queries skipped:", err);
+  }
   return (
     <div className="flex flex-col min-h-screen">
       {/* Real-time / Daily Market Pulse Ticker */}
@@ -263,11 +218,27 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {featuredEbooks.map((ebook) => (
-              <EbookCard key={ebook.id} {...ebook} />
-            ))}
-          </div>
+          {featuredEbooks.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+              {featuredEbooks.map((ebook) => (
+                <EbookCard key={ebook.id} {...ebook} />
+              ))}
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl p-8 sm:p-12 text-center border border-slate-200/80 shadow-sm max-w-xl mx-auto">
+              <BookOpen className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
+              <h3 className="text-lg font-bold text-slate-900 mb-1">New eBooks Coming Soon</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Our digital trading library is being curated with institutional price action manuals.
+              </p>
+              <Link
+                href="/ebooks"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 hover:text-emerald-700"
+              >
+                Explore Library <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 
@@ -294,11 +265,27 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            {featuredCourses.map((course) => (
-              <CourseCard key={course.id} {...course} />
-            ))}
-          </div>
+          {featuredCourses.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              {featuredCourses.map((course) => (
+                <CourseCard key={course.id} {...course} />
+              ))}
+            </div>
+          ) : (
+            <div className="bg-slate-50 rounded-2xl p-8 sm:p-12 text-center border border-slate-200/80 shadow-sm max-w-xl mx-auto">
+              <GraduationCap className="w-10 h-10 text-indigo-600 mx-auto mb-3" />
+              <h3 className="text-lg font-bold text-slate-900 mb-1">New Courses Coming Soon</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Action-oriented video curriculums are currently being prepared by veteran traders.
+              </p>
+              <Link
+                href="/courses"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700"
+              >
+                Browse All Courses <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 
@@ -326,11 +313,41 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {featuredStrategies.map((strat) => (
-              <StrategyCard key={strat.id} {...strat} />
-            ))}
-          </div>
+          {featuredStrategies.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {featuredStrategies.map((s) => (
+                <StrategyCard
+                  key={s.id}
+                  id={s.id}
+                  title={s.title}
+                  slug={s.slug}
+                  category={s.category}
+                  timeframe={s.timeframe}
+                  winRate={s.winRate}
+                  riskReward={s.riskReward}
+                  market={s.market}
+                  description={s.description}
+                  rules={s.rules}
+                  indicatorBadge={s.indicatorBadge}
+                  difficulty={s.difficulty}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="bg-slate-800/80 rounded-2xl p-8 sm:p-12 text-center border border-slate-700/80 max-w-xl mx-auto">
+              <TrendingUp className="w-10 h-10 text-emerald-400 mx-auto mb-3" />
+              <h3 className="text-lg font-bold text-white mb-1">Trading Strategies Coming Soon</h3>
+              <p className="text-xs text-slate-400 mb-4">
+                Rule-based trading frameworks and execution checklists will be published shortly.
+              </p>
+              <Link
+                href="/strategies"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 hover:text-emerald-300"
+              >
+                Learn More <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 
@@ -460,7 +477,7 @@ export default function HomePage() {
                 How do I access my purchased eBooks and courses?
               </h4>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Immediately after completing payment via our secure Stripe checkout, your products are automatically unlocked in your personal TradeGin Library. You can read eBooks directly in your web browser and stream video masterclasses on any device.
+                Immediately after completing payment via our secure checkout, your products are automatically unlocked in your personal TradeGin Library. You can read eBooks directly in your web browser and stream video masterclasses on any device.
               </p>
             </div>
 
@@ -484,10 +501,10 @@ export default function HomePage() {
 
             <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200/70">
               <h4 className="text-base font-bold text-slate-900 mb-2">
-                Can I download the eBooks offline?
+                How are the eBooks delivered?
               </h4>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Yes, our eBooks can be read online through our custom distraction-free web reader, and authenticated buyers can also download digital PDF versions for offline study.
+                Our eBooks are accessed directly in your browser using our built-in protected Web Reader, optimized for clear, distraction-free reading across desktop, tablet, and mobile devices.
               </p>
             </div>
           </div>

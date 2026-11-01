@@ -17,12 +17,14 @@ import {
   Menu,
   X,
   ExternalLink,
+  ShoppingBag,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 
 const navItems = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/dashboard/library", label: "My Library", icon: BookOpen },
+  { href: "/dashboard/orders", label: "My Orders", icon: ShoppingBag },
   { href: "/dashboard/referrals", label: "Referrals & Rewards", icon: Wallet },
   { href: "/dashboard/withdrawals", label: "UPI Withdrawals", icon: ArrowDownToLine },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell },

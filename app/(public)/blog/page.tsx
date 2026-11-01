@@ -1,65 +1,32 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Clock, Calendar, ArrowRight, Sparkles, TrendingUp, ShieldCheck } from "lucide-react";
+import { BookOpen, Sparkles, GraduationCap, Clock, User, ArrowRight, FileText } from "lucide-react";
+import { prisma } from "@/lib/db";
 
 export const metadata: Metadata = {
   title: "Trading Guides & Market Insights | TradeGin Blog",
   description: "Free in-depth educational articles, price action breakdowns, option trading playbooks, and risk management strategies for active traders.",
   alternates: {
-    canonical: "https://tradegin.com/blog",
+    canonical: "https://tradegin.in/blog",
   },
 };
 
-export const blogPosts = [
-  {
-    slug: "5-price-action-patterns-index-traders",
-    title: "5 High-Probability Price Action Patterns for Nifty & Bank Nifty",
-    excerpt: "Breakdowns of liquidity sweeps, fair value gaps, failed breakouts, and inside-day consolidations that institutional algorithms respect.",
-    category: "Price Action",
-    categorySlug: "price-action",
-    readTime: "7 min read",
-    publishedAt: "Oct 8, 2026",
-    author: "TradeGin Research Team",
-    featured: true,
-  },
-  {
-    slug: "option-greeks-demystified-implied-volatility",
-    title: "Option Greeks Demystified: How Delta & IV Crush Impact Option Buyers",
-    excerpt: "Why buying out-of-the-money options often leads to steady capital decay, and how to use Delta and Vega to your advantage.",
-    category: "Options Trading",
-    categorySlug: "options-trading",
-    readTime: "9 min read",
-    publishedAt: "Oct 5, 2026",
-    author: "Derivatives Desk",
-    featured: false,
-  },
-  {
-    slug: "the-one-percent-risk-rule-position-sizing",
-    title: "The 1% Risk Rule: The Exact Mathematics of Capital Preservation",
-    excerpt: "How professional proprietary desk traders calculate lot size per trade to survive long losing streaks and avoid catastrophic account drawdowns.",
-    category: "Risk Management",
-    categorySlug: "psychology",
-    readTime: "6 min read",
-    publishedAt: "Oct 2, 2026",
-    author: "TradeGin Desk",
-    featured: false,
-  },
-  {
-    slug: "order-flow-delta-divergence-explained",
-    title: "Reading Order Flow: Spotting Absorption & Delta Divergence",
-    excerpt: "How footprint charts reveal large institutional limit orders absorbing market participants at key daily high and low levels.",
-    category: "Order Flow",
-    categorySlug: "order-flow",
-    readTime: "8 min read",
-    publishedAt: "Sep 28, 2026",
-    author: "Order Flow Analyst",
-    featured: false,
-  },
-];
+export const dynamic = "force-dynamic";
 
-export default function BlogListingPage() {
-  const featuredPost = blogPosts.find((p) => p.featured) || blogPosts[0];
-  const regularPosts = blogPosts.filter((p) => p.slug !== featuredPost.slug);
+export default async function BlogListingPage() {
+  let dbArticles: any[] = [];
+  try {
+    dbArticles = await prisma.article.findMany({
+      where: { active: true },
+      orderBy: [{ featured: "desc" }, { createdAt: "desc" }],
+    });
+  } catch (err) {
+    console.warn("Prisma articles query error:", err);
+  }
+
+  const categories = Array.from(
+    new Set(dbArticles.map((a) => a.category).filter(Boolean))
+  );
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 py-12 px-4 sm:px-6 lg:px-8">
@@ -78,75 +45,111 @@ export default function BlogListingPage() {
           </p>
         </div>
 
-        {/* Featured Post Card */}
-        {featuredPost && (
-          <div className="mb-16">
-            <Link
-              href={`/blog/${featuredPost.slug}`}
-              className="group block relative overflow-hidden rounded-3xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 transition-all p-8 sm:p-12"
-            >
-              <div className="flex flex-wrap items-center gap-4 text-xs font-semibold mb-4">
-                <span className="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 uppercase tracking-wider">
-                  Featured Guide
+        {/* Content Section */}
+        {dbArticles.length === 0 ? (
+          /* Clean Empty State */
+          <div className="max-w-2xl mx-auto bg-slate-900 border border-slate-800 rounded-3xl p-12 sm:p-16 text-center shadow-xl">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center mx-auto mb-5">
+              <BookOpen className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-bold text-white mb-2">
+              Articles & Market Insights Coming Soon
+            </h3>
+            <p className="text-sm text-slate-400 max-w-md mx-auto mb-8 leading-relaxed">
+              Our market research desk is curating in-depth price action breakdowns and risk management commentary. Check back soon for our newest publications!
+            </p>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+              <Link
+                href="/ebooks"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors"
+              >
+                <BookOpen className="w-4 h-4" /> Browse eBooks
+              </Link>
+              <Link
+                href="/courses"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-colors border border-slate-700"
+              >
+                <GraduationCap className="w-4 h-4" /> Explore Courses
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-10">
+            {/* Category Pills */}
+            {categories.length > 1 && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <span className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500 text-slate-950">
+                  All Guides ({dbArticles.length})
                 </span>
-                <span className="text-slate-400 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5" />
-                  {featuredPost.publishedAt}
-                </span>
-                <span className="text-slate-400 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  {featuredPost.readTime}
-                </span>
+                {categories.map((cat) => (
+                  <span
+                    key={cat}
+                    className="px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-400 bg-slate-900 border border-slate-800"
+                  >
+                    {cat}
+                  </span>
+                ))}
               </div>
-              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white group-hover:text-emerald-400 transition-colors mb-4">
-                {featuredPost.title}
-              </h2>
-              <p className="text-base sm:text-lg text-slate-400 max-w-4xl leading-relaxed mb-6">
-                {featuredPost.excerpt}
-              </p>
-              <div className="flex items-center gap-2 text-emerald-400 font-semibold group-hover:translate-x-2 transition-transform">
-                <span>Read Full Article</span>
-                <ArrowRight className="w-4 h-4" />
-              </div>
-            </Link>
+            )}
+
+            {/* Articles Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {dbArticles.map((article) => (
+                <article
+                  key={article.id}
+                  className="group flex flex-col bg-slate-900 rounded-3xl border border-slate-800/80 overflow-hidden shadow-lg hover:border-emerald-500/50 transition-all duration-300 hover:-translate-y-1"
+                >
+                  {article.coverImage && (
+                    <div className="h-48 w-full overflow-hidden bg-slate-800 relative">
+                      <img
+                        src={article.coverImage}
+                        alt={article.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    </div>
+                  )}
+
+                  <div className="p-6 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-[11px] font-bold uppercase tracking-wider border border-emerald-500/20">
+                          {article.category}
+                        </span>
+                        <span className="text-[11px] text-slate-400 flex items-center gap-1 font-medium">
+                          <Clock className="w-3 h-3" /> {article.readTime}
+                        </span>
+                      </div>
+
+                      <h2 className="text-xl font-black text-white group-hover:text-emerald-400 transition-colors mb-3 leading-snug">
+                        <Link href={`/blog/${article.slug}`}>{article.title}</Link>
+                      </h2>
+
+                      {article.excerpt && (
+                        <p className="text-sm text-slate-400 line-clamp-3 leading-relaxed mb-4">
+                          {article.excerpt}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between mt-auto">
+                      <div className="flex items-center gap-2 text-xs text-slate-400">
+                        <User className="w-3.5 h-3.5 text-slate-500" />
+                        <span>{article.author}</span>
+                      </div>
+
+                      <Link
+                        href={`/blog/${article.slug}`}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors"
+                      >
+                        Read Guide <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
           </div>
         )}
-
-        {/* Posts Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {regularPosts.map((post) => (
-            <Link
-              key={post.slug}
-              href={`/blog/${post.slug}`}
-              className="group flex flex-col justify-between p-6 sm:p-8 rounded-2xl bg-slate-900/70 border border-slate-800/80 hover:border-emerald-500/40 hover:bg-slate-900 transition-all"
-            >
-              <div>
-                <div className="flex items-center justify-between text-xs text-slate-400 mb-4">
-                  <span className="px-2.5 py-1 rounded-md bg-slate-800 text-emerald-400 font-medium">
-                    {post.category}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" />
-                    {post.readTime}
-                  </span>
-                </div>
-                <h3 className="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors mb-3 leading-snug">
-                  {post.title}
-                </h3>
-                <p className="text-sm text-slate-400 leading-relaxed mb-6">
-                  {post.excerpt}
-                </p>
-              </div>
-
-              <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-                <span>{post.publishedAt}</span>
-                <span className="text-emerald-400 font-semibold group-hover:translate-x-1 transition-transform flex items-center gap-1">
-                  Read &rarr;
-                </span>
-              </div>
-            </Link>
-          ))}
-        </div>
       </div>
     </div>
   );

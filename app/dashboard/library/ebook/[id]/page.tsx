@@ -36,6 +36,7 @@ export default function EbookReaderPage() {
   const [isEntitled, setIsEntitled] = useState<boolean | null>(null);
   const [ebookTitle, setEbookTitle] = useState("Trading Educational eBook");
   const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function EbookReaderPage() {
         if (res.status === 403 || !res.ok) {
           setIsEntitled(false);
           setChapters([]);
+          setPdfUrl(null);
           return;
         }
 
@@ -66,9 +68,11 @@ export default function EbookReaderPage() {
           setIsEntitled(true);
           setEbookTitle(data.ebook.title || "Trading Educational eBook");
           setChapters(data.ebook.chapters || []);
+          setPdfUrl(data.ebook.pdfUrl || null);
         } else {
           setIsEntitled(false);
           setChapters([]);
+          setPdfUrl(null);
         }
       } catch (err) {
         console.error("Failed to load protected eBook content:", err);

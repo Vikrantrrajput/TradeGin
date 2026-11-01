@@ -8,7 +8,7 @@ export async function GET() {
 
   try {
     const settings = await prisma.platformSetting.findMany();
-    const configMap: Record<string, any> = {};
+    const configMap: Record<string, string> = {};
     settings.forEach((s) => {
       configMap[s.key] = s.value;
     });
@@ -16,18 +16,37 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       settings: {
+        storeName: configMap["store_name"] || "TradeGin",
+        supportEmail: configMap["support_email"] || "",
+        supportPhone: configMap["support_phone"] || "",
+        businessInfo: configMap["business_info"] || "TradeGin Digital Education Platform",
+        referralProgramEnabled: configMap["referral_program_enabled"] !== "false",
+        referralCommissionPercent: Number(configMap["referral_commission_percent"] || 10),
         ebookReferralAmount: Number(configMap["ebook_referral_amount"] || 100),
-        courseReferralAmount: Number(configMap["course_referral_amount"] || 200),
-        minWithdrawalAmount: Number(configMap["min_withdrawal_amount"] || 500),
+        courseReferralAmount: Number(configMap["course_referral_amount"] || 1000),
+        minWithdrawalAmount: Number(configMap["min_withdrawal_amount"] || 200),
+        policyPrivacyUrl: configMap["policy_privacy_url"] || "/privacy",
+        policyTermsUrl: configMap["policy_terms_url"] || "/terms",
+        policyRefundUrl: configMap["policy_refund_url"] || "/refund-policy",
       },
     });
   } catch (err) {
+    console.warn("Prisma settings query skipped, using defaults:", err);
     return NextResponse.json({
       success: true,
       settings: {
+        storeName: "TradeGin",
+        supportEmail: "",
+        supportPhone: "",
+        businessInfo: "TradeGin Digital Education Platform",
+        referralProgramEnabled: true,
+        referralCommissionPercent: 10,
         ebookReferralAmount: 100,
-        courseReferralAmount: 200,
-        minWithdrawalAmount: 500,
+        courseReferralAmount: 1000,
+        minWithdrawalAmount: 200,
+        policyPrivacyUrl: "/privacy",
+        policyTermsUrl: "/terms",
+        policyRefundUrl: "/refund-policy",
       },
     });
   }
@@ -39,15 +58,37 @@ export async function POST(req: NextRequest) {
     if (error) return error;
 
     const body = await req.json();
-    const { ebookReferralAmount, courseReferralAmount, minWithdrawalAmount } = body;
+    const {
+      storeName,
+      supportEmail,
+      supportPhone,
+      businessInfo,
+      referralProgramEnabled,
+      referralCommissionPercent,
+      ebookReferralAmount,
+      courseReferralAmount,
+      minWithdrawalAmount,
+      policyPrivacyUrl,
+      policyTermsUrl,
+      policyRefundUrl,
+    } = body;
+
+    const updates: { key: string; value: string }[] = [];
+
+    if (storeName !== undefined) updates.push({ key: "store_name", value: String(storeName).trim() });
+    if (supportEmail !== undefined) updates.push({ key: "support_email", value: String(supportEmail).trim() });
+    if (supportPhone !== undefined) updates.push({ key: "support_phone", value: String(supportPhone).trim() });
+    if (businessInfo !== undefined) updates.push({ key: "business_info", value: String(businessInfo).trim() });
+    if (referralProgramEnabled !== undefined) updates.push({ key: "referral_program_enabled", value: String(referralProgramEnabled) });
+    if (referralCommissionPercent !== undefined) updates.push({ key: "referral_commission_percent", value: String(referralCommissionPercent) });
+    if (ebookReferralAmount !== undefined) updates.push({ key: "ebook_referral_amount", value: String(ebookReferralAmount) });
+    if (courseReferralAmount !== undefined) updates.push({ key: "course_referral_amount", value: String(courseReferralAmount) });
+    if (minWithdrawalAmount !== undefined) updates.push({ key: "min_withdrawal_amount", value: String(minWithdrawalAmount) });
+    if (policyPrivacyUrl !== undefined) updates.push({ key: "policy_privacy_url", value: String(policyPrivacyUrl).trim() });
+    if (policyTermsUrl !== undefined) updates.push({ key: "policy_terms_url", value: String(policyTermsUrl).trim() });
+    if (policyRefundUrl !== undefined) updates.push({ key: "policy_refund_url", value: String(policyRefundUrl).trim() });
 
     try {
-      const updates = [
-        { key: "ebook_referral_amount", value: String(ebookReferralAmount) },
-        { key: "course_referral_amount", value: String(courseReferralAmount) },
-        { key: "min_withdrawal_amount", value: String(minWithdrawalAmount) },
-      ];
-
       for (const item of updates) {
         await prisma.platformSetting.upsert({
           where: { key: item.key },

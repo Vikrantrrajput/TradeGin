@@ -80,6 +80,7 @@ model User {
   accounts         Account[]
   sessions         Session[]
   purchases        Purchase[]
+  couponUsages     CouponUsage[]
   ledgerEntries    EarningsLedger[]
   withdrawals      Withdrawal[]
   notifications    Notification[]
@@ -270,10 +271,11 @@ model Purchase {
   createdAt         DateTime      @default(now())
   refundedAt        DateTime?
 
-  user     User      @relation(fields: [userId], references: [id])
-  coupon   Coupon?   @relation(fields: [couponCode], references: [code])
-  referral Referral?
-  refunds  RefundRecord[]
+  user        User          @relation(fields: [userId], references: [id])
+  coupon      Coupon?       @relation(fields: [couponCode], references: [code])
+  couponUsage CouponUsage?
+  referral    Referral?
+  refunds     RefundRecord[]
 
   @@index([userId])
   @@index([productId])
@@ -291,24 +293,27 @@ model RefundRecord {
   status           String   @default("processed")
   createdAt        DateTime @default(now())
 
-  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
 
   @@index([purchaseId])
   @@index([razorpayRefundId])
 }
 
 model Coupon {
-  id            String      @id @default(cuid())
-  code          String      @unique
-  discountType  DiscountType
-  discountValue Decimal     @db.Decimal(10, 2)
-  expiresAt     DateTime?
-  usageLimit    Int         @default(100)
-  usageCount    Int         @default(0)
-  active        Boolean     @default(true)
-  minOrderValue Decimal?    @db.Decimal(10, 2)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  id                String       @id @default(cuid())
+  code              String       @unique
+  discountType      DiscountType
+  discountValue     Decimal      @db.Decimal(10, 2)
+  expiresAt         DateTime?
+  startsAt          DateTime?
+  maxDiscountAmount Decimal?     @db.Decimal(10, 2)
+  usageLimit        Int          @default(100)
+  usageCount        Int          @default(0)
+  perUserLimit      Int          @default(1)
+  active            Boolean      @default(true)
+  minOrderValue     Decimal?     @db.Decimal(10, 2)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
   purchases Purchase[]
   usages    CouponUsage[]
@@ -318,25 +323,29 @@ model CouponUsage {
   id         String   @id @default(cuid())
   couponId   String
   userId     String
-  purchaseId String
+  purchaseId String   @unique
   usedAt     DateTime @default(now())
 
-  coupon Coupon @relation(fields: [couponId], references: [id])
+  coupon   Coupon   @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  purchase Purchase @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
 
   @@index([couponId])
   @@index([userId])
 }
 
 model Referral {
-  id             String        @id @default(cuid())
-  referrerId     String
-  referredUserId String        @unique
-  purchaseId     String?       @unique
-  rewardAmount   Decimal       @default(0) @db.Decimal(10, 2)
-  status         ReferralStatus @default(PENDING)
-  createdAt      DateTime      @default(now())
-  rewardedAt     DateTime?
-  reversedAt     DateTime?
+  id                   String         @id @default(cuid())
+  referrerId           String
+  referredUserId       String         @unique
+  purchaseId           String?        @unique
+  rewardAmount         Decimal        @default(0) @db.Decimal(10, 2)
+  commissionRate       Decimal?       @db.Decimal(10, 2)
+  commissionableAmount Decimal?       @db.Decimal(10, 2)
+  status               ReferralStatus @default(PENDING)
+  createdAt            DateTime       @default(now())
+  rewardedAt           DateTime?
+  reversedAt           DateTime?
 
   referrer     User      @relation("ReferrerRelation", fields: [referrerId], references: [id])
   referredUser User      @relation("ReferredRelation", fields: [referredUserId], references: [id])
@@ -460,3 +469,47 @@ model WebhookEvent {
   @@index([createdAt])
   @@index([leaseExpiresAt])
 }
+
+model Strategy {
+  id             String   @id @default(cuid())
+  title          String
+  slug           String   @unique
+  category       String
+  timeframe      String?
+  winRate        String?
+  riskReward     String?
+  market         String?
+  description    String   @db.Text
+  rules          String[]
+  indicatorBadge String?
+  difficulty     String   @default("Intermediate")
+  active         Boolean  @default(true)
+  featured       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([slug])
+  @@index([active])
+  @@index([featured])
+}
+
+model Article {
+  id         String   @id @default(cuid())
+  title      String
+  slug       String   @unique
+  category   String   @default("Market Analysis")
+  content    String   @db.Text
+  excerpt    String?  @db.Text
+  author     String
+  readTime   String
+  coverImage String?
+  active     Boolean  @default(true)
+  featured   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([slug])
+  @@index([active])
+  @@index([featured])
+}
+

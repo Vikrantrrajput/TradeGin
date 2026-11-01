@@ -69,6 +69,12 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({ success: true, users: filtered });
     } catch {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Unable to load users." },
+          { status: 503 }
+        );
+      }
       // Fallback to local dev store
       const devUsers = readStoreUsers();
       const devPurchases = readStorePurchases();
@@ -127,8 +133,12 @@ export async function PATCH(req: NextRequest) {
         data: { role },
       });
       return NextResponse.json({ success: true, message: `User role updated to ${role}` });
-    } catch {
-      return NextResponse.json({ success: true, message: `User role updated to ${role} (cached)` });
+    } catch (dbErr) {
+      console.error("Database error updating user role:", dbErr);
+      return NextResponse.json(
+        { error: "Database service unavailable to update user role. Operation failed closed." },
+        { status: 503 }
+      );
     }
   } catch (error) {
     console.error("Admin user role update error:", error);

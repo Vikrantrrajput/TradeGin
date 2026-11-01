@@ -36,36 +36,41 @@ export default function ContactPage() {
           <div className="md:col-span-1 space-y-6">
             <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3">
-                <Mail className="w-5 h-5" />
+                <MessageSquare className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-slate-900 text-sm">Email Support</h3>
-              <p className="text-xs text-slate-500 mt-1">Our support desk typically replies within 2-4 hours.</p>
-              <a href="mailto:support@tradegin.in" className="text-sm font-semibold text-emerald-600 hover:underline mt-2 block">
-                support@tradegin.in
-              </a>
+              <h3 className="font-bold text-slate-900 text-sm">Direct Inquiry Form</h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Please submit any course questions, platform inquiries, or feedback through our secure contact form.
+              </p>
+              <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md inline-block mt-3 border border-emerald-200">
+                Online & Monitored
+              </span>
             </div>
 
             <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
               <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
                 <Phone className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-slate-900 text-sm">WhatsApp & Helpline</h3>
-              <p className="text-xs text-slate-500 mt-1">Monday – Friday: 9:00 AM – 6:00 PM IST</p>
-              <span className="text-sm font-semibold text-slate-900 mt-2 block">
-                +91 98765 43210
+              <h3 className="font-bold text-slate-900 text-sm">Helpline & Phone Support</h3>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Official telephone and WhatsApp helplines are currently being established and will be published prior to full public rollout.
+              </p>
+              <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md inline-block mt-3 border border-slate-200">
+                To be announced
               </span>
             </div>
 
             <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm">
-              <div className="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-600 flex items-center justify-center mb-3">
-                <MapPin className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center mb-3">
+                <Mail className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-slate-900 text-sm">Headquarters</h3>
-              <p className="text-xs text-slate-600 mt-1">
-                TradeGin Educational Technologies<br />
-                Financial District, Gachibowli<br />
-                Hyderabad, Telangana 500032
+              <h3 className="font-bold text-slate-900 text-sm">Email Inquiries</h3>
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                Official domain email channels will be activated alongside our production rollout. In the interim, please use the form for all correspondence.
               </p>
+              <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md inline-block mt-3 border border-slate-200">
+                To be announced
+              </span>
             </div>
           </div>
 

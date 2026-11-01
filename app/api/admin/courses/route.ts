@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
 import { slugify } from "@/lib/utils";
-import { getDevCourses, createDevCourse } from "@/lib/dev-store";
+import { getDevCourses, createDevCourse, updateDevCourse, deleteDevCourse } from "@/lib/dev-store";
 import { z } from "zod";
 
 const createCourseSchema = z.object({
@@ -35,31 +35,7 @@ export async function GET() {
       include: { category: true, lessons: true },
       orderBy: { createdAt: "desc" },
     });
-    const devCourses = getDevCourses();
-    const combined = [...dbCourses];
-    for (const devCs of devCourses) {
-      if (!combined.some((c: any) => c.id === devCs.id || c.slug === devCs.slug)) {
-        combined.push({
-          id: devCs.id,
-          title: devCs.title,
-          slug: devCs.slug,
-          shortDescription: devCs.shortDescription || "",
-          description: devCs.description || "",
-          price: devCs.price as any,
-          category: { name: devCs.category || "Technical Analysis", slug: slugify(devCs.category || "Technical Analysis") } as any,
-          thumbnail: devCs.thumbnail || null,
-          featured: devCs.featured || false,
-          active: devCs.active ?? true,
-          studentsCount: 0,
-          lessonsCount: devCs.lessonsCount || 12,
-          duration: devCs.duration || "8.0 hrs",
-          lessons: devCs.lessons || [],
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        } as any);
-      }
-    }
-    return NextResponse.json({ success: true, courses: combined });
+    return NextResponse.json({ success: true, courses: dbCourses });
   } catch (error) {
     console.warn("Prisma courses query skipped, loading from dev store:", error);
     const devCourses = getDevCourses().map((devCs) => ({
@@ -222,5 +198,146 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("Error creating course:", error);
     return NextResponse.json({ error: "Failed to create Course. Please check inputs and try again." }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const { error } = await requireAdmin();
+    if (error) return error;
+
+    const body = await req.json();
+    const {
+      id,
+      title,
+      shortDescription,
+      description,
+      price,
+      category,
+      thumbnail,
+      previewVideoUrl,
+      resourcesPdfUrl,
+      featured,
+      active,
+      duration,
+      lessons,
+    } = body;
+
+    if (!id) {
+      return NextResponse.json({ error: "Course ID is required" }, { status: 400 });
+    }
+
+    // Update in dev-store
+    updateDevCourse(id, {
+      ...(title ? { title } : {}),
+      ...(shortDescription ? { shortDescription } : {}),
+      ...(description ? { description } : {}),
+      ...(price !== undefined ? { price: Number(price) } : {}),
+      ...(category ? { category } : {}),
+      ...(thumbnail !== undefined ? { thumbnail } : {}),
+      ...(previewVideoUrl !== undefined ? { previewVideoUrl } : {}),
+      ...(resourcesPdfUrl !== undefined ? { resourcesPdfUrl } : {}),
+      ...(featured !== undefined ? { featured } : {}),
+      ...(active !== undefined ? { active } : {}),
+      ...(duration ? { duration } : {}),
+      ...(lessons ? { lessons, lessonsCount: lessons.length } : {}),
+    });
+
+    try {
+      let categoryId: string | undefined = undefined;
+      if (category) {
+        const catSlug = slugify(category);
+        const existingCat = await prisma.category.findUnique({ where: { slug: catSlug } });
+        if (existingCat) {
+          categoryId = existingCat.id;
+        } else {
+          const newCat = await prisma.category.create({
+            data: { name: category, slug: catSlug, type: "COURSE" },
+          });
+          categoryId = newCat.id;
+        }
+      }
+
+      const updated = await prisma.course.update({
+        where: { id },
+        data: {
+          ...(title ? { title } : {}),
+          ...(shortDescription ? { shortDescription } : {}),
+          ...(description ? { description } : {}),
+          ...(price !== undefined ? { price: Number(price) } : {}),
+          ...(categoryId ? { categoryId } : {}),
+          ...(thumbnail !== undefined ? { thumbnail } : {}),
+          ...(featured !== undefined ? { featured } : {}),
+          ...(active !== undefined ? { active } : {}),
+          ...(lessons && Array.isArray(lessons)
+            ? {
+                lessons: {
+                  deleteMany: {},
+                  create: lessons.map((ls: any, idx: number) => ({
+                    title: ls.title,
+                    videoUrl: ls.videoUrl || previewVideoUrl || "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+                    duration: ls.duration || "15:00",
+                    isFree: ls.isFree ?? (idx === 0),
+                    lessonOrder: idx + 1,
+                    content: ls.content || "",
+                  })),
+                },
+              }
+            : {}),
+        },
+      });
+
+      return NextResponse.json({ success: true, course: updated });
+    } catch (dbError) {
+      console.warn("Prisma DB update course fallback:", dbError);
+      return NextResponse.json({ success: true, message: "Course updated successfully" });
+    }
+  } catch (error) {
+    console.error("Error updating course:", error);
+    return NextResponse.json({ error: "Failed to update Course" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { error } = await requireAdmin();
+    if (error) return error;
+
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Missing Course ID" }, { status: 400 });
+    }
+
+    deleteDevCourse(id);
+
+    try {
+      // Check if purchases exist
+      const purchasesCount = await prisma.purchase.count({
+        where: { productId: id, productType: "COURSE" },
+      });
+
+      if (purchasesCount > 0) {
+        // Soft delete / unpublish
+        await prisma.course.update({
+          where: { id },
+          data: { active: false },
+        });
+        return NextResponse.json({
+          success: true,
+          message: "Course has existing purchases, so it was unpublished instead of deleted.",
+          unreleased: true,
+        });
+      }
+
+      await prisma.course.delete({ where: { id } });
+      return NextResponse.json({ success: true, message: "Course deleted successfully" });
+    } catch (dbError) {
+      console.warn("Prisma DB delete course fallback:", dbError);
+      return NextResponse.json({ success: true, message: "Course deleted successfully" });
+    }
+  } catch (error) {
+    console.error("Error deleting course:", error);
+    return NextResponse.json({ error: "Failed to delete Course" }, { status: 500 });
   }
 }

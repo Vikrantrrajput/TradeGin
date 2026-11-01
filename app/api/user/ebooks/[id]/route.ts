@@ -71,7 +71,8 @@ export async function GET(
             ? { id: dbEbook.category.id, name: dbEbook.category.name, slug: dbEbook.category.slug }
             : null,
           coverImage: dbEbook.coverImage,
-          // EXCLUDED: fileKey, pdfUrl
+          // Phase 1 Controlled Launch: Web Reader only. Raw storage keys and downloadable PDFs are not exposed.
+          pdfUrl: null,
           chapters: dbEbook.chapters.map((ch: any) => ({
             id: ch.id,
             title: ch.title,
@@ -95,7 +96,7 @@ export async function GET(
             description: devEb.description || "",
             category: { name: devEb.category || "Price Action", slug: "price-action" },
             coverImage: devEb.coverImage || null,
-            // EXCLUDED: pdfUrl, fileKey
+            pdfUrl: null,
             chapters: (devEb.chapters || []).map((ch: any, idx: number) => ({
               id: ch.id || `ch-${idx + 1}`,
               title: ch.title || `Chapter ${idx + 1}`,

@@ -1,31 +1,72 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Settings, Save, CheckCircle2, ShieldAlert, Wallet, Loader2 } from "lucide-react";
+import {
+  Settings,
+  Save,
+  CheckCircle2,
+  ShieldAlert,
+  Wallet,
+  Loader2,
+  Building2,
+  Mail,
+  Phone,
+  FileCheck,
+  ToggleLeft,
+  ToggleRight,
+  Percent,
+  RefreshCw,
+} from "lucide-react";
 
 export default function AdminSettingsPage() {
+  const [storeName, setStoreName] = useState("TradeGin");
+  const [supportEmail, setSupportEmail] = useState("");
+  const [supportPhone, setSupportPhone] = useState("");
+  const [businessInfo, setBusinessInfo] = useState("TradeGin Digital Education Platform");
+
+  const [referralProgramEnabled, setReferralProgramEnabled] = useState(true);
+  const [referralCommissionPercent, setReferralCommissionPercent] = useState(10);
   const [ebookReferralAmount, setEbookReferralAmount] = useState(100);
-  const [courseReferralAmount, setCourseReferralAmount] = useState(200);
-  const [minWithdrawalAmount, setMinWithdrawalAmount] = useState(500);
+  const [courseReferralAmount, setCourseReferralAmount] = useState(1000);
+  const [minWithdrawalAmount, setMinWithdrawalAmount] = useState(200);
+
+  const [policyPrivacyUrl, setPolicyPrivacyUrl] = useState("/privacy");
+  const [policyTermsUrl, setPolicyTermsUrl] = useState("/terms");
+  const [policyRefundUrl, setPolicyRefundUrl] = useState("/refund-policy");
+
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const loadSettings = async () => {
+    try {
+      setLoading(true);
+      const res = await fetch("/api/admin/settings");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.settings) {
+          setStoreName(data.settings.storeName || "TradeGin");
+          setSupportEmail(data.settings.supportEmail || "");
+          setSupportPhone(data.settings.supportPhone || "");
+          setBusinessInfo(data.settings.businessInfo || "TradeGin Digital Education Platform");
+          setReferralProgramEnabled(data.settings.referralProgramEnabled !== false);
+          setReferralCommissionPercent(data.settings.referralCommissionPercent || 10);
+          setEbookReferralAmount(data.settings.ebookReferralAmount || 100);
+          setCourseReferralAmount(data.settings.courseReferralAmount || 1000);
+          setMinWithdrawalAmount(data.settings.minWithdrawalAmount || 200);
+          setPolicyPrivacyUrl(data.settings.policyPrivacyUrl || "/privacy");
+          setPolicyTermsUrl(data.settings.policyTermsUrl || "/terms");
+          setPolicyRefundUrl(data.settings.policyRefundUrl || "/refund-policy");
+        }
+      }
+    } catch (err) {
+      console.warn("Failed to load settings:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    async function loadSettings() {
-      try {
-        const res = await fetch("/api/admin/settings");
-        if (res.ok) {
-          const data = await res.json();
-          if (data.settings) {
-            setEbookReferralAmount(data.settings.ebookReferralAmount || 100);
-            setCourseReferralAmount(data.settings.courseReferralAmount || 200);
-            setMinWithdrawalAmount(data.settings.minWithdrawalAmount || 500);
-          }
-        }
-      } catch (err) {
-        // fallback to default
-      }
-    }
     loadSettings();
   }, []);
 
@@ -39,9 +80,18 @@ export default function AdminSettingsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          storeName,
+          supportEmail,
+          supportPhone,
+          businessInfo,
+          referralProgramEnabled,
+          referralCommissionPercent,
           ebookReferralAmount,
           courseReferralAmount,
           minWithdrawalAmount,
+          policyPrivacyUrl,
+          policyTermsUrl,
+          policyRefundUrl,
         }),
       });
       setSaved(true);
@@ -55,112 +105,249 @@ export default function AdminSettingsPage() {
   };
 
   return (
-    <div className="space-y-8 max-w-3xl">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-          Platform Configuration
-        </h1>
-        <p className="text-slate-600 text-sm mt-1">
-          Adjust platform-wide financial thresholds, referral rates, and system switches.
-        </p>
+    <div className="space-y-8 max-w-4xl p-6 md:p-8 font-sans">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-slate-500 text-sm font-medium mb-1">
+            <Settings className="w-4 h-4 text-indigo-600" />
+            <span>Store Configuration</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
+            Platform Settings
+          </h1>
+          <p className="text-slate-600 text-sm mt-1">
+            Adjust store branding, referral rewards, minimum withdrawal limits, and legal policy links.
+          </p>
+        </div>
+
+        <button
+          onClick={loadSettings}
+          className="p-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition-colors shadow-sm self-start sm:self-auto"
+          title="Reload settings"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+        </button>
       </div>
 
       {saved && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          <span>Platform settings updated and cached!</span>
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2.5 animate-in fade-in duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>Platform settings updated and persisted successfully!</span>
         </div>
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Referral System Settings */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-emerald-600" /> Referral Reward Configuration
+        {/* 1. Store Branding & Identity */}
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-5">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <Building2 className="w-5 h-5 text-indigo-600" /> Store Branding & Contact
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                eBook Referral Reward (₹)
+                Marketplace Name
+              </label>
+              <input
+                type="text"
+                required
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Support Email (Optional)
+              </label>
+              <input
+                type="email"
+                placeholder="e.g. support@yourdomain.com (Leave blank until ready)"
+                value={supportEmail}
+                onChange={(e) => setSupportEmail(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Support Phone / WhatsApp (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. +91 98765 00000 (To be announced)"
+                value={supportPhone}
+                onChange={(e) => setSupportPhone(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Business Legal Entity
+              </label>
+              <input
+                type="text"
+                value={businessInfo}
+                onChange={(e) => setBusinessInfo(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Referral & Commission System */}
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-6">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-emerald-600" /> Referral & Commission Programme
+            </h2>
+
+            <button
+              type="button"
+              onClick={() => setReferralProgramEnabled(!referralProgramEnabled)}
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                referralProgramEnabled
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-slate-100 text-slate-500 border-slate-200"
+              }`}
+            >
+              {referralProgramEnabled ? "Referrals Enabled" : "Referrals Disabled"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Default Commission Rate (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={referralCommissionPercent}
+                onChange={(e) => setReferralCommissionPercent(Number(e.target.value))}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+              />
+              <span className="text-[11px] text-slate-400 mt-1 block">
+                Percentage of purchase price awarded to referrer if no category fixed override exists.
+              </span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Minimum UPI Withdrawal Amount (₹)
+              </label>
+              <input
+                type="number"
+                min={50}
+                value={minWithdrawalAmount}
+                onChange={(e) => setMinWithdrawalAmount(Number(e.target.value))}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+              />
+              <span className="text-[11px] text-slate-400 mt-1 block">
+                Minimum wallet balance required before a user can submit a withdrawal request.
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                eBook Fixed Reward Fallback (₹)
               </label>
               <input
                 type="number"
                 min={0}
                 value={ebookReferralAmount}
                 onChange={(e) => setEbookReferralAmount(Number(e.target.value))}
-                className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
               />
-              <span className="text-[11px] text-slate-400 mt-1 block">
-                Credited when referred user buys their first eBook.
-              </span>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Course Referral Reward (₹)
+                Course Fixed Reward Fallback (₹)
               </label>
               <input
                 type="number"
                 min={0}
                 value={courseReferralAmount}
                 onChange={(e) => setCourseReferralAmount(Number(e.target.value))}
-                className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
               />
-              <span className="text-[11px] text-slate-400 mt-1 block">
-                Credited when referred user buys their first video Course.
-              </span>
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Minimum UPI Withdrawal Threshold (₹)
-            </label>
-            <input
-              type="number"
-              min={100}
-              value={minWithdrawalAmount}
-              onChange={(e) => setMinWithdrawalAmount(Number(e.target.value))}
-              className="w-full sm:w-64 px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
-            />
-            <span className="text-[11px] text-slate-400 mt-1 block">
-              Traders cannot submit UPI payouts below this accumulated ledger balance.
-            </span>
           </div>
         </div>
 
-        {/* Security & Maintenance */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-4">
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-amber-500" /> Platform Operational Mode
+        {/* 3. Legal & Policy URLs */}
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-sm space-y-5">
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <FileCheck className="w-5 h-5 text-indigo-600" /> Store Policies & Legal Links
           </h2>
-          <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200">
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
             <div>
-              <div className="font-bold text-slate-900 text-xs">Production Live Mode</div>
-              <div className="text-[11px] text-slate-500">Public store, reader, and payment gateway active</div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Privacy Policy URL
+              </label>
+              <input
+                type="text"
+                value={policyPrivacyUrl}
+                onChange={(e) => setPolicyPrivacyUrl(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+              />
             </div>
-            <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-              ACTIVE
-            </span>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Terms of Service URL
+              </label>
+              <input
+                type="text"
+                value={policyTermsUrl}
+                onChange={(e) => setPolicyTermsUrl(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Refund Policy URL
+              </label>
+              <input
+                type="text"
+                value={policyRefundUrl}
+                onChange={(e) => setPolicyRefundUrl(e.target.value)}
+                className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
+              />
+            </div>
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isSaving}
-          className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-md disabled:opacity-50"
-        >
-          {isSaving ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" /> Saving...
-            </>
-          ) : (
-            <>
-              <Save className="w-4 h-4" /> Save Configuration
-            </>
-          )}
-        </button>
+        {/* Save Button */}
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-sm disabled:opacity-50"
+          >
+            {isSaving ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Saving Configurations...</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4 h-4" />
+                <span>Save All Settings</span>
+              </>
+            )}
+          </button>
+        </div>
       </form>
     </div>
   );

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { stripe } from "@/lib/stripe";
 import { processReferralReward } from "@/lib/services";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const checkoutSchema = z.object({
@@ -11,20 +12,20 @@ const checkoutSchema = z.object({
   couponCode: z.string().optional(),
 });
 
-// Fallback catalog pricing for instant demo or seeded products
-const fallbackCatalog: Record<string, { title: string; price: number; type: "EBOOK" | "COURSE" }> = {
-  "eb-1": { title: "Mastering Price Action Trading in Indian Markets", price: 499, type: "EBOOK" },
-  "eb-2": { title: "The Ultimate Guide to Options Greeks & Strategies", price: 699, type: "EBOOK" },
-  "eb-3": { title: "Risk Management & The Disciplined Trader's Mindset", price: 399, type: "EBOOK" },
-  "cs-1": { title: "Complete Stock Market & Price Action Masterclass", price: 2499, type: "COURSE" },
-  "cs-2": { title: "Bank Nifty & Nifty Intraday Options Playbook", price: 2999, type: "COURSE" },
-};
-
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Please log in to purchase" }, { status: 401 });
+    }
+
+    const clientIp = getClientIp(req);
+    const rateLimit = await checkRateLimit(`checkout_session:${session.user.id || clientIp}`, { limit: 15, windowMs: 60000, failClosed: true });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Too many checkout requests. Please wait a moment." },
+        { status: 429, headers: { "Retry-After": rateLimit.retryAfterSeconds.toString() } }
+      );
     }
 
     const body = await req.json();
@@ -36,38 +37,53 @@ export async function POST(req: NextRequest) {
     const { productId, productType, couponCode } = parsed.data;
     const userId = session.user.id;
 
-    // Fetch product info from DB or fallback catalog
-    let title = "Trading Educational Product";
-    let price = 499;
+    // Fetch product info strictly from PostgreSQL
+    let title: string | null = null;
+    let price: number | null = null;
+    let canonicalProductId = productId;
 
     try {
       if (productType === "EBOOK") {
-        const ebook = await prisma.ebook.findUnique({ where: { id: productId } });
+        const ebook = await prisma.ebook.findFirst({
+          where: {
+            active: true,
+            OR: [{ id: productId }, { slug: productId }],
+          },
+        });
         if (ebook) {
+          canonicalProductId = ebook.id;
           title = ebook.title;
           price = Number(ebook.price);
-        } else if (fallbackCatalog[productId]) {
-          title = fallbackCatalog[productId].title;
-          price = fallbackCatalog[productId].price;
         }
       } else {
-        const course = await prisma.course.findUnique({ where: { id: productId } });
+        const course = await prisma.course.findFirst({
+          where: {
+            active: true,
+            OR: [{ id: productId }, { slug: productId }],
+          },
+        });
         if (course) {
+          canonicalProductId = course.id;
           title = course.title;
           price = Number(course.price);
-        } else if (fallbackCatalog[productId]) {
-          title = fallbackCatalog[productId].title;
-          price = fallbackCatalog[productId].price;
         }
       }
-    } catch {
-      if (fallbackCatalog[productId]) {
-        title = fallbackCatalog[productId].title;
-        price = fallbackCatalog[productId].price;
-      }
+    } catch (dbErr) {
+      console.error("Database error in Stripe checkout session:", dbErr);
+      return NextResponse.json(
+        { error: "Database service temporarily unavailable." },
+        { status: 503 }
+      );
     }
 
-    // Check discount
+    if (!title || price === null || price <= 0) {
+      return NextResponse.json(
+        { error: "Product not found or is currently unavailable." },
+        { status: 404 }
+      );
+    }
+
+    // Check discount strictly against PostgreSQL
     let discountAmount = 0;
     if (couponCode) {
       const normalizedCode = couponCode.toUpperCase().trim();
@@ -76,26 +92,70 @@ export async function POST(req: NextRequest) {
           where: { code: normalizedCode },
         });
 
-        if (coupon && coupon.active) {
-          const notExpired = !coupon.expiresAt || new Date(coupon.expiresAt) >= new Date();
-          const limitOk = !coupon.usageLimit || coupon.usageCount < coupon.usageLimit;
-          const minOrderOk = !coupon.minOrderValue || price >= Number(coupon.minOrderValue);
+        if (!coupon || !coupon.active) {
+          return NextResponse.json(
+            { error: "Invalid or inactive coupon code." },
+            { status: 400 }
+          );
+        }
 
-          if (notExpired && limitOk && minOrderOk) {
-            if (coupon.discountType === "PERCENTAGE") {
-              discountAmount = (price * Number(coupon.discountValue)) / 100;
-            } else {
-              discountAmount = Number(coupon.discountValue);
-            }
+        if (coupon.startsAt && new Date(coupon.startsAt) > new Date()) {
+          return NextResponse.json(
+            { error: "This coupon code is not yet active." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.expiresAt && new Date(coupon.expiresAt) < new Date()) {
+          return NextResponse.json(
+            { error: "This coupon code has expired." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.usageLimit && coupon.usageCount >= coupon.usageLimit) {
+          return NextResponse.json(
+            { error: "This coupon has reached its maximum total redemption limit." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.minOrderValue && price < Number(coupon.minOrderValue)) {
+          return NextResponse.json(
+            { error: `A minimum order value of ₹${coupon.minOrderValue} is required to use this coupon.` },
+            { status: 400 }
+          );
+        }
+
+        // Per-user redemption limit guard
+        const userUsageCount = await prisma.couponUsage.count({
+          where: {
+            couponId: coupon.id,
+            userId,
+          },
+        });
+        if (userUsageCount >= (coupon.perUserLimit || 1)) {
+          return NextResponse.json(
+            { error: "You have already reached the maximum redemption limit for this promotional coupon." },
+            { status: 400 }
+          );
+        }
+
+        if (coupon.discountType === "PERCENTAGE") {
+          discountAmount = (price * Number(coupon.discountValue)) / 100;
+          if (coupon.maxDiscountAmount) {
+            discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
           }
         } else {
-          // Fallback test coupons
-          if (normalizedCode === "TRADE100") discountAmount = 100;
-          if (normalizedCode === "TRADE200") discountAmount = 200;
+          discountAmount = Number(coupon.discountValue);
         }
-      } catch {
-        if (normalizedCode === "TRADE100") discountAmount = 100;
-        if (normalizedCode === "TRADE200") discountAmount = 200;
+      } catch (couponErr: any) {
+        if (couponErr instanceof Response || couponErr?.status === 400) throw couponErr;
+        console.warn("Coupon lookup failed in checkout session:", couponErr);
+        return NextResponse.json(
+          { error: "Unable to validate coupon. Please try again." },
+          { status: 503 }
+        );
       }
     }
 
@@ -112,19 +172,40 @@ export async function POST(req: NextRequest) {
     // Legitimate 100% discount free purchase
     if (finalPrice === 0) {
       try {
+        const freePaymentId = `free_${Date.now()}_${Math.random().toString(36).substring(7)}`;
         const purchase = await prisma.purchase.create({
           data: {
             userId,
-            productId,
+            productId: canonicalProductId,
             productType,
             originalPrice: price,
             discountAmount,
             finalPrice: 0,
             couponCode: couponCode || null,
             paymentStatus: "PAID",
-            stripePaymentId: `free_${Date.now()}_${Math.random().toString(36).substring(7)}`,
+            stripePaymentId: freePaymentId,
           },
         });
+
+        // Record coupon usage on free order
+        if (couponCode) {
+          const appliedCoupon = await prisma.coupon.findUnique({
+            where: { code: couponCode.toUpperCase().trim() },
+          });
+          if (appliedCoupon) {
+            await prisma.couponUsage.create({
+              data: {
+                couponId: appliedCoupon.id,
+                userId,
+                purchaseId: purchase.id,
+              },
+            });
+            await prisma.coupon.update({
+              where: { id: appliedCoupon.id },
+              data: { usageCount: { increment: 1 } },
+            });
+          }
+        }
 
         return NextResponse.json({
           success: true,

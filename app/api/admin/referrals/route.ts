@@ -43,6 +43,12 @@ export async function GET() {
 
       return NextResponse.json({ success: true, referrals: formatted });
     } catch {
+      if (process.env.NODE_ENV === "production") {
+        return NextResponse.json(
+          { error: "Database service unavailable. Unable to load referrals." },
+          { status: 503 }
+        );
+      }
       // Fallback dev store
       const users = readStoreUsers();
       const purchases = readStorePurchases();
