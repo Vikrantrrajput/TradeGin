@@ -18,8 +18,8 @@ export const isRazorpayConfigured = Boolean(
     !key_secret.includes("mock") &&
     !key_secret.includes("secret_here") &&
     key_id.startsWith("rzp_") &&
-    key_id.length > 20 &&
-    key_secret.length >= 10
+    key_id.length >= 16 &&
+    key_secret.length >= 8
 );
 
 export const razorpay = new Razorpay({
