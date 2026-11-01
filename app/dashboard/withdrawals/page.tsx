@@ -104,8 +104,8 @@ export default function WithdrawalsPage() {
       return;
     }
 
-    // Phase 1 Controlled Launch: Withdrawal submission is disabled.
-    setError("Withdrawals will be enabled after the payout system is launched in Phase 2. Your referral earnings continue to accumulate safely.");
+    // Withdrawal submission is currently disabled while payout disbursement is being prepared.
+    setError("Withdrawal functionality will be available soon. Your referral earnings continue to accumulate safely.");
     return;
 
   };
@@ -118,7 +118,7 @@ export default function WithdrawalsPage() {
           Referral Earnings & Payouts
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Track your accumulated referral rewards. Direct UPI payout disbursement will be enabled in Phase 2.
+          Track your accumulated referral rewards and wallet balance. Direct UPI payout disbursement will be available soon.
         </p>
       </div>
 
@@ -132,13 +132,13 @@ export default function WithdrawalsPage() {
               UPI Payout Request
             </h2>
 
-            {/* Phase 1 Controlled Launch Informational Banner */}
+            {/* Informational Banner */}
             <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-medium flex items-start gap-3">
               <Clock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
               <div>
-                <p className="font-bold text-amber-950">Phase 1 Controlled Launch: Payout System Coming Soon</p>
+                <p className="font-bold text-amber-950">Withdrawals Coming Soon!</p>
                 <p className="mt-1 text-amber-800 leading-relaxed">
-                  Withdrawal initiation is currently disabled while the automated banking payout system is finalized for Phase 2. Your referral earnings are recorded accurately and continue to accumulate securely in your wallet.
+                  Your referral earnings are securely recorded in your wallet. Withdrawal functionality will be available soon. Stay tuned!
                 </p>
               </div>
             </div>
@@ -195,7 +195,7 @@ export default function WithdrawalsPage() {
                     type="number"
                     disabled
                     value={amount}
-                    placeholder={`Min. ${minThreshold} (Disabled for Phase 1)`}
+                    placeholder={`Min. ₹${minThreshold} (Coming soon)`}
                     className="w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 text-slate-400 font-bold cursor-not-allowed"
                   />
                 </div>
@@ -212,7 +212,7 @@ export default function WithdrawalsPage() {
                   type="text"
                   disabled
                   value={upiId}
-                  placeholder="UPI payouts will be enabled in Phase 2"
+                  placeholder="UPI withdrawals coming soon"
                   className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
                 />
                 <div className="text-[11px] text-slate-400 mt-1">
@@ -226,7 +226,7 @@ export default function WithdrawalsPage() {
                 className="w-full py-3.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2"
               >
                 <Clock className="w-4 h-4" />
-                <span>Withdrawals Opening in Phase 2</span>
+                <span>Withdrawals Coming Soon</span>
               </button>
             </form>
           </div>
@@ -237,7 +237,7 @@ export default function WithdrawalsPage() {
             {withdrawals.length === 0 ? (
               <div className="py-8 text-center border border-dashed border-slate-200 rounded-2xl">
                 <p className="text-xs text-slate-500 font-medium">
-                  No payout requests yet. When payout disbursement opens in Phase 2, your requests and bank UTR references will appear here.
+                  No payout requests yet. When withdrawal functionality launches, your requests and bank UTR references will appear here.
                 </p>
               </div>
             ) : (
@@ -288,28 +288,28 @@ export default function WithdrawalsPage() {
 
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
               <div className="flex items-center justify-between">
-                <span>Current Status:</span>
-                <span className="font-bold text-amber-600">Phase 1 (Accumulating)</span>
+                <span>Wallet Status:</span>
+                <span className="font-bold text-amber-600">Accumulating Safely</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Minimum Payout:</span>
                 <span className="font-bold text-slate-900">₹{minThreshold}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Disbursement Launch:</span>
-                <span className="font-bold text-emerald-600">Phase 2 Release</span>
+                <span>Disbursement:</span>
+                <span className="font-bold text-emerald-600">Coming Soon</span>
               </div>
             </div>
           </div>
 
           <div className="bg-slate-900 text-slate-300 rounded-3xl p-6 border border-slate-800 space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
-              <ShieldCheck className="w-4 h-4" /> Phase 1 Referral Guidelines
+              <ShieldCheck className="w-4 h-4" /> Referral Earnings Guidelines
             </div>
             <ul className="text-xs space-y-2 text-slate-400 leading-relaxed list-disc pl-4">
               <li>Referral commissions are credited to your ledger immediately upon verified purchase.</li>
               <li>Your balance will remain safe and continue accumulating as you refer traders.</li>
-              <li>When the automated disbursement system launches in Phase 2, payouts will be processed to your registered UPI handle.</li>
+              <li>When the automated disbursement system launches, payouts will be processed to your registered UPI handle.</li>
             </ul>
           </div>
         </div>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Mail, ArrowRight, ArrowLeft, CheckCircle2, AlertCircle } from "lucide-react";
+import { Mail, ArrowRight, ArrowLeft, Clock, AlertCircle } from "lucide-react";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -16,8 +16,7 @@ export default function ForgotPasswordPage() {
     setLoading(true);
 
     try {
-      // Send reset request
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, 400));
       setSubmitted(true);
     } catch {
       setError("Unable to process request. Please try again.");
@@ -39,7 +38,7 @@ export default function ForgotPasswordPage() {
           Reset Password
         </h1>
         <p className="text-slate-600 text-sm mt-1.5">
-          Enter your registered email and we will send you instructions to reset your password.
+          Enter your registered email address to check account recovery options.
         </p>
       </div>
 
@@ -52,12 +51,14 @@ export default function ForgotPasswordPage() {
 
       {submitted ? (
         <div className="py-6 text-center">
-          <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4">
-            <CheckCircle2 className="w-7 h-7" />
+          <div className="w-14 h-14 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto mb-4">
+            <Clock className="w-7 h-7" />
           </div>
-          <h3 className="text-lg font-bold text-slate-900 mb-1">Check Your Email</h3>
+          <h3 className="text-lg font-bold text-slate-900 mb-1">
+            Password Recovery Coming Soon
+          </h3>
           <p className="text-slate-600 text-xs max-w-sm mx-auto leading-relaxed">
-            If an account exists for <strong>{email}</strong>, you will receive password reset instructions shortly.
+            Password recovery is temporarily unavailable. Please contact the platform administrator for assistance.
           </p>
           <Link
             href="/login"
@@ -68,6 +69,16 @@ export default function ForgotPasswordPage() {
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium flex items-start gap-3">
+            <Clock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
+            <div>
+              <p className="font-bold text-amber-950">Password Recovery Notice</p>
+              <p className="mt-0.5 text-amber-800 leading-relaxed">
+                Automated email password recovery is currently being finalized. For immediate assistance, please contact your platform administrator.
+              </p>
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
               Email Address
@@ -90,9 +101,9 @@ export default function ForgotPasswordPage() {
             disabled={loading}
             className="w-full mt-2 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-75 text-slate-950 font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2"
           >
-            {loading ? "Sending link..." : (
+            {loading ? "Checking status..." : (
               <>
-                <span>Send Reset Link</span>
+                <span>Submit Request</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

@@ -23,6 +23,10 @@ export default function DashboardOverviewPage() {
   const [copied, setCopied] = useState(false);
 
   const [walletBalance, setWalletBalance] = useState<number>(0);
+  const [ebooksCount, setEbooksCount] = useState<number>(0);
+  const [coursesCount, setCoursesCount] = useState<number>(0);
+  const [referralsConverted, setReferralsConverted] = useState<number>(0);
+  const [totalRewardsEarned, setTotalRewardsEarned] = useState<number>(0);
   const [recentCourse, setRecentCourse] = useState<any>(null);
   const [recentEbook, setRecentEbook] = useState<any>(null);
 
@@ -37,9 +41,14 @@ export default function DashboardOverviewPage() {
 
         const data = await res.json();
         const balance = data?.stats?.availableBalance;
-
         if (typeof balance === "number" && Number.isFinite(balance)) {
           setWalletBalance(balance);
+        }
+        if (typeof data?.stats?.converted === "number" && Number.isFinite(data.stats.converted)) {
+          setReferralsConverted(data.stats.converted);
+        }
+        if (typeof data?.stats?.totalEarned === "number" && Number.isFinite(data.stats.totalEarned)) {
+          setTotalRewardsEarned(data.stats.totalEarned);
         }
       } catch (error) {
         console.error("Failed to load wallet balance:", error);
@@ -51,11 +60,21 @@ export default function DashboardOverviewPage() {
         const res = await fetch("/api/user/library");
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data?.courses) && data.courses.length > 0) {
-            setRecentCourse(data.courses[0]);
+          const courses = Array.isArray(data?.courses) ? data.courses : [];
+          const ebooks = Array.isArray(data?.ebooks) ? data.ebooks : [];
+
+          setCoursesCount(courses.length);
+          setEbooksCount(ebooks.length);
+
+          if (courses.length > 0) {
+            setRecentCourse(courses[0]);
+          } else {
+            setRecentCourse(null);
           }
-          if (Array.isArray(data?.ebooks) && data.ebooks.length > 0) {
-            setRecentEbook(data.ebooks[0]);
+          if (ebooks.length > 0) {
+            setRecentEbook(ebooks[0]);
+          } else {
+            setRecentEbook(null);
           }
         }
       } catch (err) {
@@ -68,7 +87,7 @@ export default function DashboardOverviewPage() {
   }, []);
 
 
-  const referralCode = session?.user?.referralCode || "TG7F9A2";
+  const referralCode = session?.user?.referralCode || "";
   const referralLink = `${typeof window !== "undefined" ? window.location.origin : "https://tradegin.in"}/signup?ref=${referralCode}`;
 
   const handleCopy = () => {
@@ -139,8 +158,12 @@ export default function DashboardOverviewPage() {
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">1 eBook</div>
-            <div className="text-[11px] text-slate-500 mt-1">Interactive web reader ready</div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">
+              {ebooksCount} {ebooksCount === 1 ? "eBook" : "eBooks"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1">
+              {ebooksCount > 0 ? "Interactive web reader ready" : "No eBooks purchased yet"}
+            </div>
           </div>
           <Link
             href="/dashboard/library"
@@ -162,8 +185,12 @@ export default function DashboardOverviewPage() {
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">1 Course</div>
-            <div className="text-[11px] text-slate-500 mt-1">2 of 24 lessons completed (8%)</div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">
+              {coursesCount} {coursesCount === 1 ? "Course" : "Courses"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1">
+              {coursesCount > 0 ? "Self-paced video modules" : "No active course enrollments"}
+            </div>
           </div>
           <Link
             href="/dashboard/library"
@@ -185,8 +212,12 @@ export default function DashboardOverviewPage() {
             </div>
           </div>
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">3 Friends</div>
-            <div className="text-[11px] text-slate-500 mt-1">₹400 total rewards earned</div>
+            <div className="text-2xl sm:text-3xl font-black text-slate-900">
+              {referralsConverted} {referralsConverted === 1 ? "Friend" : "Friends"}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1">
+              ₹{totalRewardsEarned.toLocaleString("en-IN")} total rewards earned
+            </div>
           </div>
           <Link
             href="/dashboard/referrals"

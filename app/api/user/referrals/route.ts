@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const userId = session.user.id;
 
     try {
-      const [referrals, ledgerEntries, availableBalance] = await Promise.all([
+      const [referrals, ledgerEntries, availableBalance, creditAgg] = await Promise.all([
         prisma.referral.findMany({
           where: { referrerId: userId },
           include: {
@@ -29,12 +29,13 @@ export async function GET(req: NextRequest) {
           take: 50,
         }),
         getUserAvailableBalance(userId),
+        prisma.earningsLedger.aggregate({
+          where: { userId, type: "CREDIT" },
+          _sum: { amount: true },
+        }),
       ]);
 
-      const totalEarned = ledgerEntries
-        .filter((e) => Number(e.amount) > 0)
-        .reduce((sum, e) => sum + Number(e.amount), 0);
-
+      const totalEarned = Number(creditAgg._sum.amount ?? 0);
       const converted = referrals.filter((r) => r.status === "REWARDED").length;
       const pending = referrals.filter((r) => r.status === "PENDING").length;
 
