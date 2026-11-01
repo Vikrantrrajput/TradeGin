@@ -9,6 +9,9 @@
   # Standard Node.js serverless functions (avoids edge runtime bcrypt/crypto restrictions)
   NEXT_USE_NETLIFY_EDGE = "false"
 
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
 [[headers]]
   for = "/*"
   [headers.values]
