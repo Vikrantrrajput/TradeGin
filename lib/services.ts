@@ -18,16 +18,31 @@ export async function getSettingNumber(key: string, defaultValue: number): Promi
 }
 
 export async function getReferralSettings() {
-  const [ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypesRaw, commissionPercent, programEnabledRaw] =
-    await Promise.all([
-      getSettingNumber("ebook_referral_amount", 100),
-      getSettingNumber("course_referral_amount", 1000),
-      getSettingNumber("referral_reward_amount", 100),
-      getSettingNumber("min_withdrawal_amount", 200),
-      getSetting("referral_eligible_types", '["EBOOK", "COURSE"]'),
-      getSettingNumber("referral_commission_percent", 10),
-      getSetting("referral_program_enabled", "true"),
-    ]);
+  const keys = [
+    "ebook_referral_amount",
+    "course_referral_amount",
+    "referral_reward_amount",
+    "min_withdrawal_amount",
+    "referral_eligible_types",
+    "referral_commission_percent",
+    "referral_program_enabled",
+  ];
+  let settings: { key: string; value: string }[] = [];
+  try {
+    settings = await prisma.platformSetting.findMany({
+      where: { key: { in: keys } },
+    });
+  } catch {}
+
+  const map = new Map(settings.map((s) => [s.key, s.value]));
+
+  const ebookAmount = parseFloat(map.get("ebook_referral_amount") ?? "100") || 100;
+  const courseAmount = parseFloat(map.get("course_referral_amount") ?? "1000") || 1000;
+  const defaultAmount = parseFloat(map.get("referral_reward_amount") ?? "100") || 100;
+  const minWithdrawal = parseFloat(map.get("min_withdrawal_amount") ?? "200") || 200;
+  const commissionPercent = parseFloat(map.get("referral_commission_percent") ?? "10") || 10;
+  const programEnabledRaw = map.get("referral_program_enabled") ?? "true";
+  const eligibleTypesRaw = map.get("referral_eligible_types") ?? '["EBOOK", "COURSE"]';
 
   let eligibleTypes: string[] = ["EBOOK", "COURSE"];
   try {
@@ -177,7 +192,7 @@ export async function processReferralReward(
     const percent = settings.commissionPercent || 10;
     let rewardAmount = Math.max(0, Math.round((finalPrice * percent) / 100));
 
-    // Check category-level override
+    // Check category-level override and product eligibility in a consolidated lookup
     try {
       const purchaseRecord = await tx.purchase.findUnique({
         where: { id: purchaseId },
@@ -201,16 +216,7 @@ export async function processReferralReward(
             rewardAmount = Number(ebook.category.referralAmount);
           }
         }
-      }
-    } catch {}
 
-    // Check product-level override and eligibility
-    try {
-      const purchaseRecord = await tx.purchase.findUnique({
-        where: { id: purchaseId },
-        select: { productId: true },
-      });
-      if (purchaseRecord?.productId) {
         const eligibility = await tx.referralEligibility.findUnique({
           where: { productId: purchaseRecord.productId },
         });
@@ -282,9 +288,15 @@ export async function processReferralReward(
   if (externalTx) {
     await executeReward(externalTx);
   } else {
-    await prisma.$transaction(async (tx) => {
-      await executeReward(tx);
-    });
+    await prisma.$transaction(
+      async (tx) => {
+        await executeReward(tx);
+      },
+      {
+        maxWait: 5000,
+        timeout: 15000,
+      }
+    );
   }
 }
 

@@ -254,15 +254,6 @@ export async function fulfillRazorpayPayment(
           }
         }
 
-        // Attribute and credit referral reward inside the transaction
-        await processReferralReward(
-          freshPurchase.userId,
-          freshPurchase.id,
-          freshPurchase.productType,
-          Number(freshPurchase.finalPrice),
-          tx
-        );
-
         // Record in-app notification inside the transaction
         await tx.notification.create({
           data: {
@@ -274,7 +265,28 @@ export async function fulfillRazorpayPayment(
         });
 
         return { alreadyCompleted: false, purchase: freshPurchase };
+      }, {
+        maxWait: 5000,
+        timeout: 15000,
       });
+
+      // Decoupled secondary accounting: Process referral reward outside the critical customer fulfillment transaction.
+      // This guarantees that referral calculation cannot roll back or block the customer's paid purchase and content entitlement.
+      if (!transactionResult.alreadyCompleted) {
+        try {
+          await processReferralReward(
+            transactionResult.purchase.userId,
+            transactionResult.purchase.id,
+            transactionResult.purchase.productType,
+            Number(transactionResult.purchase.finalPrice)
+          );
+        } catch (refErr) {
+          console.error("Non-fatal referral processing error during payment fulfillment:", {
+            purchaseId: transactionResult.purchase.id,
+            error: refErr,
+          });
+        }
+      }
 
       return {
         success: true,
