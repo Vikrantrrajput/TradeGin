@@ -214,8 +214,8 @@ export default function EbookDetailPage() {
                 originalPrice: Math.round(Number(found.price) * 1.5),
                 category: typeof found.category === "object" ? found.category : { name: found.category || "Price Action", slug: "price-action" },
                 featured: found.featured || false,
-                rating: 4.9,
-                reviewCount: 150,
+                rating: null,
+                reviewCount: null,
                 pages: found.pages || 120,
                 whatYouWillLearn: found.whatYouWillLearn || [
                   "Core market fundamentals and structure",
@@ -244,8 +244,8 @@ export default function EbookDetailPage() {
     originalPrice: 999,
     category: { name: "Trading", slug: "trading" },
     featured: false,
-    rating: 4.9,
-    reviewCount: 150,
+    rating: null,
+    reviewCount: null,
     pages: 150,
     whatYouWillLearn: [
       "Core market fundamentals and structure",
@@ -333,9 +333,11 @@ export default function EbookDetailPage() {
                 <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-100">
                   {ebook.category?.name || "eBook"}
                 </span>
-                <span className="flex items-center gap-1 text-xs font-semibold text-amber-500 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100">
-                  <Star className="w-3.5 h-3.5 fill-current" /> {ebook.rating} ({ebook.reviewCount} ratings)
-                </span>
+                {ebook.rating && (
+                  <span className="flex items-center gap-1 text-xs font-semibold text-amber-500 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100">
+                    <Star className="w-3.5 h-3.5 fill-current" /> {ebook.rating} {ebook.reviewCount ? `(${ebook.reviewCount} ratings)` : ""}
+                  </span>
+                )}
                 <span className="text-xs text-slate-500 flex items-center gap-1">
                   <BookOpen className="w-3.5 h-3.5" /> {ebook.pages} Pages
                 </span>

@@ -210,8 +210,8 @@ export default function CourseDetailPage() {
                 originalPrice: Math.round(Number(found.price) * 1.5),
                 category: typeof found.category === "object" ? found.category : { name: found.category || "Technical Analysis", slug: "technical-analysis" },
                 featured: found.featured || false,
-                rating: 4.9,
-                enrolledCount: found.studentsCount || 100,
+                rating: null,
+                enrolledCount: null,
                 duration: found.duration || "8.0 hrs",
                 lessonsCount: found.lessonsCount || (found.lessons?.length || 12),
                 whatYouWillLearn: [
@@ -246,8 +246,8 @@ export default function CourseDetailPage() {
     originalPrice: 4999,
     category: { name: "Trading", slug: "trading" },
     featured: false,
-    rating: 4.9,
-    enrolledCount: 500,
+    rating: null,
+    enrolledCount: null,
     duration: "8.0 hrs",
     lessonsCount: 15,
     whatYouWillLearn: [
@@ -339,9 +339,11 @@ export default function CourseDetailPage() {
                 <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-100">
                   {course.category?.name || "Masterclass"}
                 </span>
-                <span className="flex items-center gap-1 text-xs font-semibold text-amber-500 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100">
-                  <Star className="w-3.5 h-3.5 fill-current" /> {course.rating} ({course.enrolledCount}+ students)
-                </span>
+                {course.rating && (
+                  <span className="flex items-center gap-1 text-xs font-semibold text-amber-500 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100">
+                    <Star className="w-3.5 h-3.5 fill-current" /> {course.rating} {course.enrolledCount ? `(${course.enrolledCount}+ students)` : ""}
+                  </span>
+                )}
                 <span className="text-xs text-slate-500 flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5" /> {course.duration}
                 </span>
