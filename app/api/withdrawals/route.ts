@@ -53,12 +53,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Phase 1 Controlled Launch: Withdrawal initiation is disabled server-side.
+  // Withdrawal initiation is disabled server-side.
   // Referral earnings and historical ledger records remain fully intact.
   return NextResponse.json(
     {
-      error: "Withdrawals will be enabled after the payout system is launched.",
-      code: "WITHDRAWALS_DISABLED_PHASE_1",
+      error: "Withdrawals coming soon. Stay tuned!",
+      code: "WITHDRAWALS_COMING_SOON",
     },
     { status: 403 }
   );

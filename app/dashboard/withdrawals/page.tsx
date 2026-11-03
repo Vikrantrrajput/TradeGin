@@ -105,7 +105,7 @@ export default function WithdrawalsPage() {
     }
 
     // Withdrawal submission is currently disabled while payout disbursement is being prepared.
-    setError("Withdrawal functionality will be available soon. Your referral earnings continue to accumulate safely.");
+    setError("Withdrawals coming soon. Stay tuned!");
     return;
 
   };
@@ -136,9 +136,9 @@ export default function WithdrawalsPage() {
             <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-medium flex items-start gap-3">
               <Clock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
               <div>
-                <p className="font-bold text-amber-950">Withdrawals Coming Soon!</p>
+                <p className="font-bold text-amber-950">Withdrawals coming soon. Stay tuned!</p>
                 <p className="mt-1 text-amber-800 leading-relaxed">
-                  Your referral earnings are securely recorded in your wallet. Withdrawal functionality will be available soon. Stay tuned!
+                  Your referral earnings continue to accumulate safely in your wallet.
                 </p>
               </div>
             </div>
