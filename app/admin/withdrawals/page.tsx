@@ -296,8 +296,16 @@ export default function AdminWithdrawalsPage() {
                         <div className="text-[11px] text-slate-400">{w.email}</div>
                         {w.eligibility && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] text-slate-600">
-                            <span className="px-2 py-0.5 rounded bg-slate-100">
-                              Net Bal: ₹{w.eligibility.currentBalance}
+                            <span
+                              className={`px-2 py-0.5 rounded font-semibold ${
+                                w.eligibility.currentBalance < 0
+                                  ? "bg-rose-100 text-rose-800 border border-rose-200"
+                                  : "bg-slate-100"
+                              }`}
+                            >
+                              {w.eligibility.currentBalance < 0
+                                ? `Refund Deficit: -₹${Math.abs(w.eligibility.currentBalance)}`
+                                : `Net Bal: ₹${w.eligibility.currentBalance}`}
                             </span>
                             <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
                               Credited: ₹{w.eligibility.totalCredited}

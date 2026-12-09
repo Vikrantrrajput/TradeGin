@@ -1,4 +1,6 @@
 import { auth } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 /**
@@ -32,6 +34,30 @@ export async function requireAdmin() {
     return { session: null, error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return { session, error: null };
+}
+
+/**
+ * Verify live DB role & active non-archived status for sensitive admin mutations.
+ */
+export async function verifyLiveDbAdmin(userId: string): Promise<NextResponse | null> {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, email: true },
+    });
+    const emailLower = user?.email?.toLowerCase() ?? "";
+    if (
+      !user ||
+      user.role !== Role.ADMIN ||
+      emailLower.endsWith("@demo-reset.tradegin.invalid") ||
+      emailLower.endsWith("@released.tradegin.invalid")
+    ) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return null;
+  } catch {
+    return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
+  }
 }
 
 /**

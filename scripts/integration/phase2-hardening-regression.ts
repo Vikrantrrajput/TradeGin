@@ -26,6 +26,7 @@ import {
   checkAndRecordWebhookEvent,
   markWebhookEventStatus,
   handleRazorpayRefund,
+  handleRazorpayDispute,
 } from "../../lib/payment-fulfillment";
 import {
   checkProductEntitlement,
@@ -915,6 +916,225 @@ export async function runPhase2HardeningIntegration(): Promise<boolean> {
         adminConsistency.consistent &&
         reconConsistency.summary.reservedActiveWithdrawals === 500,
       `Concurrent reward retries created strictly 1 CREDIT; double-entry verified consistent (wdSeller=${wdSellerConsistency.summary.rawLedgerBalance}, recon=${reconConsistency.summary.rawLedgerBalance}, admin=${adminConsistency.summary.rawLedgerBalance})`
+    );
+
+    // -------------------------------------------------------------------------
+    // CHECK 13: Real PostgreSQL Refund-While-Pending Deficit Guard (409 REFUND_DEFICIT_DETECTED)
+    // -------------------------------------------------------------------------
+    const pendingRefundReferrer = await prisma.user.create({
+      data: {
+        name: "Pending Refund Referrer",
+        email: `${runId}_pendref_referrer@integration.tradegin.local`,
+        referralCode: `PENDREF_${runId}`,
+        role: Role.USER,
+      },
+    });
+    const pendingRefundBuyer = await prisma.user.create({
+      data: {
+        name: "Pending Refund Buyer",
+        email: `${runId}_pendref_buyer@integration.tradegin.local`,
+        referralCode: `PENDBUY_${runId}`,
+        referredById: pendingRefundReferrer.id,
+        role: Role.USER,
+      },
+    });
+    track.user(pendingRefundReferrer.id);
+    track.user(pendingRefundBuyer.id);
+
+    const pendRefPurchase = await prisma.purchase.create({
+      data: {
+        userId: pendingRefundBuyer.id,
+        productId: ebook.id,
+        productType: ProductType.EBOOK,
+        originalPrice: new Decimal("500.00"),
+        finalPrice: new Decimal("500.00"),
+        razorpayOrderId: `ord_pendref_${runId}`,
+        razorpayPaymentId: `pay_pendref_${runId}`,
+        paymentStatus: PaymentStatus.PAID,
+      },
+    });
+    track.purchase(pendRefPurchase.id);
+
+    await processReferralReward(pendingRefundBuyer.id, pendRefPurchase.id, "EBOOK", 500);
+    const pendRefCredits = await prisma.earningsLedger.findMany({
+      where: { userId: pendingRefundReferrer.id },
+      select: { id: true, amount: true },
+    });
+    for (const row of pendRefCredits) track.earningsLedger(row.id);
+
+    const creditedAmt = Number(pendRefCredits[0]?.amount ?? 0);
+    // Ensure credited amount meets minimum withdrawal threshold for this test (seed shortfall if < 500)
+    if (creditedAmt < 500) {
+      const topup = await prisma.earningsLedger.create({
+        data: {
+          userId: pendingRefundReferrer.id,
+          type: LedgerType.CREDIT,
+          amount: new Decimal(500 - creditedAmt),
+          description: `Shortfall seed (${runId})`,
+          referenceId: `seed_pr_${runId}`,
+        },
+      });
+      track.earningsLedger(topup.id);
+    }
+
+    const pendWd = await requestWithdrawal(pendingRefundReferrer.id, 500, "pendref@okicici");
+    if (pendWd.withdrawal?.id) track.withdrawal(pendWd.withdrawal.id);
+
+    // Full refund reverses the purchase's referral commission while withdrawal is PENDING
+    const pendRefundRes = await handleRazorpayRefund({
+      razorpayPaymentId: `pay_pendref_${runId}`,
+      refundId: `rfnd_pendref_${runId}`,
+      refundAmountPaise: 50000,
+    });
+
+    const approveBlocked = pendWd.withdrawal?.id
+      ? await processAdminWithdrawalAction({
+          withdrawalId: pendWd.withdrawal.id,
+          adminUserId: wdAdmin.id,
+          action: "APPROVE",
+        })
+      : { success: false, statusCode: 0, code: "NO_WD" };
+
+    const rejectOnDeficit = pendWd.withdrawal?.id
+      ? await processAdminWithdrawalAction({
+          withdrawalId: pendWd.withdrawal.id,
+          adminUserId: wdAdmin.id,
+          action: "REJECT",
+          reason: "Rejected due to buyer full refund referral clawback",
+        })
+      : { success: false };
+
+    const pendRefConsistency = await verifyUserLedgerConsistency(pendingRefundReferrer.id);
+
+    record(
+      13,
+      "PostgreSQL Refund-While-Pending Deficit Guard & Release",
+      pendRefundRes.success &&
+        !approveBlocked.success &&
+        approveBlocked.statusCode === 409 &&
+        approveBlocked.code === "REFUND_DEFICIT_DETECTED" &&
+        rejectOnDeficit.success &&
+        pendRefConsistency.consistent &&
+        pendRefConsistency.summary.rawLedgerBalance >= 0,
+      `APPROVE rejected with 409 REFUND_DEFICIT_DETECTED; REJECT offset deficit cleanly (finalBal=₹${pendRefConsistency.summary.rawLedgerBalance})`
+    );
+
+    // -------------------------------------------------------------------------
+    // CHECK 14: Real PostgreSQL Chargeback / Dispute Lost Revocation & Idempotency
+    // -------------------------------------------------------------------------
+    const dispCoupon = await prisma.coupon.create({
+      data: {
+        code: `DISP_${runId}`.toUpperCase(),
+        discountType: DiscountType.FIXED,
+        discountValue: new Decimal("100.00"),
+        usageLimit: 5,
+        perUserLimit: 1,
+        usageCount: 1,
+        active: true,
+      },
+    });
+    track.coupon(dispCoupon.id);
+
+    const dispReferrer = await prisma.user.create({
+      data: {
+        name: "Dispute Referrer",
+        email: `${runId}_dispref@integration.tradegin.local`,
+        referralCode: `DSPR_${runId}`,
+        role: Role.USER,
+      },
+    });
+    const dispBuyer = await prisma.user.create({
+      data: {
+        name: "Dispute Buyer",
+        email: `${runId}_dispbuy@integration.tradegin.local`,
+        referralCode: `DSPB_${runId}`,
+        referredById: dispReferrer.id,
+        role: Role.USER,
+      },
+    });
+    track.user(dispReferrer.id);
+    track.user(dispBuyer.id);
+
+    const dispPurchase = await prisma.purchase.create({
+      data: {
+        userId: dispBuyer.id,
+        productId: course.id,
+        productType: ProductType.COURSE,
+        originalPrice: new Decimal("1000.00"),
+        finalPrice: new Decimal("900.00"),
+        couponCode: dispCoupon.code,
+        razorpayOrderId: `ord_disp_${runId}`,
+        razorpayPaymentId: `pay_disp_${runId}`,
+        paymentStatus: PaymentStatus.PAID,
+      },
+    });
+    track.purchase(dispPurchase.id);
+    await prisma.couponUsage.create({
+      data: {
+        couponId: dispCoupon.id,
+        userId: dispBuyer.id,
+        purchaseId: dispPurchase.id,
+      },
+    });
+
+    await processReferralReward(dispBuyer.id, dispPurchase.id, "COURSE", 900);
+
+    const dispOpen = await handleRazorpayDispute({
+      disputeId: `disp_${runId}`,
+      razorpayPaymentId: `pay_disp_${runId}`,
+      amountPaise: 90000,
+      status: "created",
+      reasonCode: "fraud",
+    });
+    const accessDuringOpen = await checkProductEntitlement({
+      userId: dispBuyer.id,
+      productIdOrSlug: course.id,
+      productType: "COURSE",
+    });
+
+    const [dispLostA, dispLostB] = await Promise.all([
+      handleRazorpayDispute({
+        disputeId: `disp_${runId}`,
+        razorpayPaymentId: `pay_disp_${runId}`,
+        amountPaise: 90000,
+        status: "lost",
+        reasonCode: "fraud",
+      }),
+      handleRazorpayDispute({
+        disputeId: `disp_${runId}`,
+        razorpayPaymentId: `pay_disp_${runId}`,
+        amountPaise: 90000,
+        status: "lost",
+        reasonCode: "fraud",
+      }),
+    ]);
+
+    const accessAfterLost = await checkProductEntitlement({
+      userId: dispBuyer.id,
+      productIdOrSlug: course.id,
+      productType: "COURSE",
+    });
+    const dispPurchaseAfter = await prisma.purchase.findUnique({ where: { id: dispPurchase.id } });
+    const dispRefundCount = await prisma.refundRecord.count({ where: { purchaseId: dispPurchase.id } });
+    const dispCouponAfter = await prisma.coupon.findUnique({ where: { id: dispCoupon.id } });
+    const dispReferralAfter = await prisma.referral.findUnique({ where: { purchaseId: dispPurchase.id } });
+    const dispConsistency = await verifyUserLedgerConsistency(dispReferrer.id);
+
+    record(
+      14,
+      "PostgreSQL Chargeback / Dispute Lost Idempotency & Revocation",
+      dispOpen.success &&
+        accessDuringOpen.hasAccess &&
+        dispLostA.success &&
+        dispLostB.success &&
+        !accessAfterLost.hasAccess &&
+        dispPurchaseAfter?.paymentStatus === PaymentStatus.REFUNDED &&
+        dispRefundCount === 1 &&
+        dispCouponAfter?.usageCount === 0 &&
+        dispReferralAfter?.status === ReferralStatus.REVERSED &&
+        dispConsistency.consistent &&
+        dispConsistency.summary.rawLedgerBalance === 0,
+      `Dispute opened kept access; concurrent lost chargeback recorded 1 RefundRecord, revoked entitlement, restored coupon, & clawed back referral cleanly`
     );
 
     const allPassed = results.every((r) => r.passed);

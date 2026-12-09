@@ -4,6 +4,7 @@ import { WebhookProvider, WebhookEventStatus } from "@prisma/client";
 import {
   fulfillRazorpayPayment,
   handleRazorpayRefund,
+  handleRazorpayDispute,
   handleRazorpayPaymentFailed,
   checkAndRecordWebhookEvent,
   markWebhookEventStatus,
@@ -331,6 +332,42 @@ export async function POST(req: NextRequest) {
         const lostLease = await finalizeEvent(WebhookEventStatus.PROCESSED);
         if (lostLease) return lostLease;
         return NextResponse.json({ received: true, status: "payment_failed_recorded" });
+      }
+
+      case "payment.dispute.created":
+      case "payment.dispute.lost":
+      case "payment.dispute.won":
+      case "payment.dispute.closed": {
+        const dispute = event.payload?.dispute?.entity;
+        if (!dispute) {
+          const lostLease = await finalizeEvent(WebhookEventStatus.IGNORED, "Missing dispute entity");
+          if (lostLease) return lostLease;
+          return NextResponse.json({ received: true });
+        }
+
+        const fallbackStatus = eventType.split(".").pop() || "created";
+        const effectiveStatus = String(dispute.status || fallbackStatus).toLowerCase();
+
+        const result = await handleRazorpayDispute({
+          disputeId: dispute.id,
+          razorpayPaymentId: dispute.payment_id,
+          amountPaise: dispute.amount,
+          status: effectiveStatus,
+          reasonCode: dispute.reason_code,
+        });
+
+        if (!result.success) {
+          const lostLease = await finalizeEvent(WebhookEventStatus.FAILED, result.error);
+          if (lostLease) return lostLease;
+          return NextResponse.json(
+            { error: result.error || "Dispute processing failed" },
+            { status: result.statusCode || 500 }
+          );
+        }
+
+        const lostLease = await finalizeEvent(WebhookEventStatus.PROCESSED);
+        if (lostLease) return lostLease;
+        return NextResponse.json({ received: true, status: `dispute_${effectiveStatus}` });
       }
 
       default: {

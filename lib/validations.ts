@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Decimal } from "@prisma/client/runtime/library";
 
 // Auth schemas
 export const registerSchema = z.object({
@@ -49,9 +50,18 @@ export const withdrawalSchema = z.object({
     .finite("Amount must be a valid number")
     .positive("Amount must be positive")
     .max(100000, "Maximum single withdrawal request is ₹1,00,000")
-    .refine((val) => Math.round(val * 100) === val * 100, {
-      message: "Amount supports at most 2 decimal places",
-    }),
+    .refine(
+      (val) => {
+        try {
+          return new Decimal(String(val)).decimalPlaces() <= 2;
+        } catch {
+          return false;
+        }
+      },
+      {
+        message: "Amount supports at most 2 decimal places",
+      }
+    ),
   upiId: z
     .string()
     .trim()

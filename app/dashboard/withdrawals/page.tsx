@@ -21,6 +21,7 @@ interface WithdrawalRecord {
 
 export default function WithdrawalsPage() {
   const [balance, setBalance] = useState(0);
+  const [earnedTotal, setEarnedTotal] = useState(0);
   const [deficit, setDeficit] = useState(0);
   const [pendingTotal, setPendingTotal] = useState(0);
   const [completedTotal, setCompletedTotal] = useState(0);
@@ -39,6 +40,7 @@ export default function WithdrawalsPage() {
   const applyWithdrawalPayload = useCallback(
     (data: {
       balance?: number;
+      earnedTotal?: number;
       deficit?: number;
       pendingTotal?: number;
       completedTotal?: number;
@@ -55,6 +57,9 @@ export default function WithdrawalsPage() {
     }) => {
       if (typeof data.balance === "number" && Number.isFinite(data.balance)) {
         setBalance(data.balance);
+      }
+      if (typeof data.earnedTotal === "number" && Number.isFinite(data.earnedTotal)) {
+        setEarnedTotal(data.earnedTotal);
       }
       if (typeof data.deficit === "number" && Number.isFinite(data.deficit)) {
         setDeficit(data.deficit);
@@ -194,7 +199,9 @@ export default function WithdrawalsPage() {
           Referral Earnings & Payouts
         </h1>
         <p className="text-slate-600 text-sm mt-1">
-          Track your accumulated referral rewards and wallet balance. Direct UPI payout disbursement will be available soon.
+          {withdrawalsEnabled
+            ? "Track your earned referral rewards, available wallet balance, and manual admin UPI payout requests."
+            : "Track your accumulated referral rewards and wallet balance. Direct UPI payout disbursement will be available soon."}
         </p>
       </div>
 
@@ -294,7 +301,7 @@ export default function WithdrawalsPage() {
                   <input
                     type="number"
                     min={minThreshold}
-                    step="1"
+                    step="0.01"
                     disabled={!withdrawalsEnabled || loading}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value === "" ? "" : Number(e.target.value))}
@@ -414,13 +421,17 @@ export default function WithdrawalsPage() {
         <div className="space-y-6">
           <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              Accumulated Referral Earnings
+              Available Referral Balance
             </span>
             <div className="text-3xl sm:text-4xl font-black text-slate-900 mt-2">
               ₹{balance}
             </div>
 
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
+              <div className="flex items-center justify-between">
+                <span>Total Net Earned:</span>
+                <span className="font-bold text-slate-900">₹{earnedTotal}</span>
+              </div>
               <div className="flex items-center justify-between">
                 <span>Pending / In-Review:</span>
                 <span className="font-bold text-amber-600">₹{pendingTotal}</span>
@@ -449,7 +460,11 @@ export default function WithdrawalsPage() {
             <ul className="text-xs space-y-2 text-slate-400 leading-relaxed list-disc pl-4">
               <li>Referral commissions are credited to your ledger immediately upon verified purchase.</li>
               <li>Your balance will remain safe and continue accumulating as you refer traders.</li>
-              <li>When the automated disbursement system launches, payouts will be processed to your registered UPI handle.</li>
+              <li>
+                {withdrawalsEnabled
+                  ? "Approved withdrawal requests are manually transferred to your submitted UPI handle by TradeGin admins and confirmed with a bank UTR."
+                  : "When payout disbursement launches, requests will be reviewed and settled to your submitted UPI handle."}
+              </li>
             </ul>
           </div>
         </div>

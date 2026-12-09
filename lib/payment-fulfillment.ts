@@ -48,6 +48,14 @@ export interface HandleRazorpayPaymentFailedParams {
   errorDescription?: string;
 }
 
+export interface HandleRazorpayDisputeParams {
+  disputeId: string;
+  razorpayPaymentId: string;
+  amountPaise?: number;
+  status: string;
+  reasonCode?: string;
+}
+
 export const WEBHOOK_LEASE_DURATION_MS = 2 * 60 * 1000; // 2 minutes
 
 export interface CheckWebhookEventResult {
@@ -708,6 +716,240 @@ export async function handleRazorpayRefund(
     }
 
     return { success: true, idempotent: false };
+  }
+}
+
+/**
+ * Handles Razorpay dispute/chargeback webhook events safely and idempotently.
+ * - payment.dispute.created / action_required / under_review: writes an idempotent AuditLog record.
+ * - payment.dispute.lost (or closed with status=lost): revokes Purchase entitlement (REFUNDED),
+ *   records a unique dispute RefundRecord, restores coupon quota, and reverses referrer commission.
+ * - payment.dispute.won: records an AuditLog confirmation.
+ */
+export async function handleRazorpayDispute(
+  params: HandleRazorpayDisputeParams
+): Promise<{ success: boolean; idempotent?: boolean; statusCode?: number; error?: string }> {
+  const { disputeId, razorpayPaymentId, amountPaise, status, reasonCode } = params;
+
+  if (!disputeId || !razorpayPaymentId) {
+    return {
+      success: false,
+      error: "Missing dispute ID or payment ID for dispute processing",
+      statusCode: 400,
+    };
+  }
+
+  let purchase: Awaited<ReturnType<typeof prisma.purchase.findFirst>> = null;
+  let isDbRecord = false;
+  let dbErrorOccurred = false;
+
+  try {
+    purchase = await prisma.purchase.findFirst({
+      where: {
+        OR: [{ razorpayPaymentId }, { stripePaymentId: razorpayPaymentId }],
+      },
+    });
+    if (purchase) isDbRecord = true;
+  } catch (err) {
+    dbErrorOccurred = true;
+    console.warn("DB error looking up purchase for dispute:", err);
+  }
+
+  const isProduction = process.env.NODE_ENV === "production";
+  if (dbErrorOccurred && (isProduction || (isRazorpayConfigured && process.env.NODE_ENV !== "test"))) {
+    return {
+      success: false,
+      error: "Persistent database unavailable for dispute processing. Operation failed closed.",
+      statusCode: 503,
+    };
+  }
+
+  if (!purchase && isRazorpayConfigured) {
+    try {
+      const paymentInfo = await razorpay.payments.fetch(razorpayPaymentId);
+      if (paymentInfo?.order_id) {
+        purchase = await prisma.purchase.findFirst({
+          where: { razorpayOrderId: paymentInfo.order_id },
+        });
+        if (purchase) isDbRecord = true;
+      }
+    } catch {
+      // Best-effort gateway lookup failed
+    }
+  }
+
+  if (!purchase || !isDbRecord) {
+    return {
+      success: false,
+      error: "Associated purchase for dispute not found",
+      statusCode: 404,
+    };
+  }
+
+  const normalizedStatus = String(status || "").toLowerCase();
+
+  if (normalizedStatus === "lost") {
+    const disputeRefundKey = `dispute_${disputeId}`;
+    try {
+      const txResult = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Purchase" WHERE id = ${purchase.id} FOR UPDATE`;
+
+        const freshPurchase = await tx.purchase.findUniqueOrThrow({
+          where: { id: purchase.id },
+        });
+
+        const existingRefund = await tx.refundRecord.findUnique({
+          where: { razorpayRefundId: disputeRefundKey },
+        });
+
+        if (existingRefund) {
+          return { idempotent: true };
+        }
+
+        if (freshPurchase.paymentStatus === PaymentStatus.REFUNDED) {
+          return { idempotent: true };
+        }
+
+        const currentRefundedDecimal = new Decimal(freshPurchase.refundedAmount || 0);
+        const finalPriceDecimal = new Decimal(freshPurchase.finalPrice);
+        const remainingDecimal = finalPriceDecimal.minus(currentRefundedDecimal);
+        const rawDisputeDecimal =
+          typeof amountPaise === "number" && Number.isFinite(amountPaise) && amountPaise > 0
+            ? new Decimal(amountPaise).dividedBy(100)
+            : remainingDecimal;
+
+        const recordedAmount = rawDisputeDecimal.greaterThan(remainingDecimal)
+          ? remainingDecimal.greaterThan(0)
+            ? remainingDecimal
+            : new Decimal(0)
+          : rawDisputeDecimal;
+
+        const nextRefundedDecimal = currentRefundedDecimal.plus(recordedAmount);
+
+        await tx.refundRecord.create({
+          data: {
+            purchaseId: purchase.id,
+            razorpayRefundId: disputeRefundKey,
+            amount: recordedAmount,
+            status: "chargeback_lost",
+          },
+        });
+
+        await tx.purchase.update({
+          where: { id: purchase.id },
+          data: {
+            refundedAmount: nextRefundedDecimal,
+            paymentStatus: PaymentStatus.REFUNDED,
+            refundedAt: freshPurchase.refundedAt ?? new Date(),
+          },
+        });
+
+        await reverseReferralReward(purchase.id, tx);
+
+        if (freshPurchase.couponCode) {
+          const appliedCoupon = await tx.coupon.findUnique({
+            where: { code: freshPurchase.couponCode },
+          });
+          if (appliedCoupon) {
+            const usageDeleted = await tx.couponUsage.deleteMany({
+              where: { purchaseId: purchase.id },
+            });
+            if (usageDeleted.count > 0 && appliedCoupon.usageCount > 0) {
+              await tx.coupon.update({
+                where: { id: appliedCoupon.id },
+                data: {
+                  usageCount: { decrement: usageDeleted.count },
+                },
+              });
+            }
+          }
+        }
+
+        await tx.auditLog.create({
+          data: {
+            userId: purchase.userId,
+            action: "PAYMENT_DISPUTE_LOST",
+            entityType: "Purchase",
+            entityId: purchase.id,
+            metadata: JSON.stringify({
+              disputeId,
+              razorpayPaymentId,
+              reasonCode: reasonCode || null,
+              recordedAmount: recordedAmount.toFixed(2),
+            }),
+          },
+        });
+
+        await tx.notification.create({
+          data: {
+            userId: purchase.userId,
+            title: "Payment Chargeback Resolved",
+            message: `Access for your purchase has been revoked due to a lost payment dispute (Dispute ID: ${disputeId}).`,
+            type: NotificationType.PURCHASE,
+          },
+        });
+
+        return { idempotent: false };
+      });
+
+      return { success: true, idempotent: txResult.idempotent };
+    } catch (txErr: unknown) {
+      const errObj = txErr as { code?: string; message?: string };
+      if (errObj?.code === "P2002") {
+        return { success: true, idempotent: true };
+      }
+      console.error("Database transaction error during dispute lost processing:", txErr);
+      return {
+        success: false,
+        error: errObj?.message || "Failed to process lost dispute",
+        statusCode: 500,
+      };
+    }
+  }
+
+  // Non-lost dispute event (created, action_required, under_review, won)
+  const auditAction =
+    normalizedStatus === "won" ? "PAYMENT_DISPUTE_WON" : "PAYMENT_DISPUTE_OPENED";
+
+  try {
+    const existingAudit = await prisma.auditLog.findFirst({
+      where: {
+        entityType: "Purchase",
+        entityId: purchase.id,
+        action: auditAction,
+        metadata: { contains: disputeId },
+      },
+      select: { id: true },
+    });
+
+    if (existingAudit) {
+      return { success: true, idempotent: true };
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        userId: purchase.userId,
+        action: auditAction,
+        entityType: "Purchase",
+        entityId: purchase.id,
+        metadata: JSON.stringify({
+          disputeId,
+          razorpayPaymentId,
+          status: normalizedStatus,
+          reasonCode: reasonCode || null,
+          amountPaise: amountPaise ?? null,
+        }),
+      },
+    });
+    return { success: true, idempotent: false };
+  } catch (err: unknown) {
+    const errObj = err as { message?: string };
+    console.error("Failed to record dispute audit event:", err);
+    return {
+      success: false,
+      error: errObj?.message || "Failed to record dispute event",
+      statusCode: 500,
+    };
   }
 }
 
