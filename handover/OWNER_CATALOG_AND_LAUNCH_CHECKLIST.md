@@ -1,27 +1,22 @@
 # TradeGin V2 — Owner Catalog Content, UAT & Production Launch Checklist
 
-**Target Launch Deadline:** 10 December 2026, 6:00 PM IST  
-**Staging Environment:** https://staging--tradegin.netlify.app (`staging` branch / Neon host `ep-wandering-wildflower-az92prx9`)  
-**Production Environment:** https://tradegin.netlify.app (`master` branch / Neon host `ep-wispy-mouse-aoy7hklb` — **untouched**)
+**Staging Environment:** https://staging--tradegin.netlify.app (`staging` @ `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d` / Neon `ep-wandering-wildflower-az92prx9`, `withdrawals_enabled="true"`)  
+**Live Production Environment:** https://tradegin.netlify.app (`master` @ `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d`, Netlify `6b199d35dbfa5a30054d749a` / Neon `ep-wispy-mouse-aoy7hklb`)
 
 ---
 
-## 1. Immediate Owner Actions on Staging (Admin Promoted)
+## 1. Immediate Owner Actions on Production (`https://tradegin.netlify.app`)
 
-1. **Refresh Admin Session:**
-   - Because `omkarshihare942@gmail.com` (`id: cmxg46nn00001l309n99o3bmy`) was promoted from `USER` to `ADMIN` after your previous login, please **Sign Out** and **Sign In** again at:
-     - https://staging--tradegin.netlify.app/login
-   - Verify you land on `/admin` and can open `/admin/ebooks`, `/admin/courses`, `/admin/categories`, `/admin/orders`, `/admin/referrals`, `/admin/withdrawals`, and `/admin/settings`.
-
-2. **Complete One Live Razorpay TEST Checkout on Staging:**
-   - One clearly marked disposable test product is published on **Staging only**:
-     - Title: `[TEST] Price Action Starter Kit (₹10)`
-     - URL: https://staging--tradegin.netlify.app/ebooks/test-price-action-10
-   - Sign in as a regular `USER` (or use `mkarshihare942@gmail.com` or test checkout flow), click Buy Now (`₹10`), complete Razorpay **TEST** mode payment (e.g., Razorpay test UPI `success@razorpay` or test card), and confirm:
-     - Redirect/unlock into `/dashboard/library`
-     - Chapter 1 readable in Web Reader (`/dashboard/library/ebook/...`)
-     - Order status shows `PAID` in `/admin/orders` and `/dashboard/orders`
-   - Once TEST verification is complete, **unpublish or delete** `[TEST] Price Action Starter Kit (₹10)` and `Test Staging Category` before production go-live.
+1. **Register Your Production ADMIN Email:**
+   - `omkarshihare942@gmail.com` does not yet exist in the production database (`ep-wispy-mouse-aoy7hklb`).
+   - Sign up cleanly at https://tradegin.netlify.app/signup using **exact email `omkarshihare942@gmail.com`** (never `mkarshihare942@gmail.com`).
+   - Confirm registration so your operator runs `bootstrap-admin.ts --env=.env.production.local --promote-existing --confirm-email=omkarshihare942@gmail.com --execute`.
+   - Sign out and sign back in at https://tradegin.netlify.app/login to verify `/admin` loads cleanly while existing non-financial users (`testuser@gmail.com`, `tasktrader11@gmail.com`) remain intact.
+2. **Verify Razorpay LIVE Configuration & 1 Controlled LIVE Transaction:**
+   - Confirm in Netlify UI & Razorpay LIVE Dashboard that `RAZORPAY_KEY_ID` & `NEXT_PUBLIC_RAZORPAY_KEY_ID` use your **`rzp_live_...`** key and webhook `https://tradegin.netlify.app/api/webhooks/razorpay` subscribes to `payment.captured`, `order.paid`, `payment.failed`, `refund.processed`, and `payment.dispute.*` (`created`, `lost`, `won`, `closed`).
+   - After publishing your first commercial item, complete 1 controlled low-value LIVE purchase and verify `PAID` order + library unlock before public launch.
+3. **Activate Manual Withdrawals After Verification (`/admin/settings`):**
+   - Once ADMIN login, `/admin/settings` support info (`support_email`, `support_phone`), and withdrawal operations readiness are confirmed, toggle **Withdrawals Enabled = ON** in `/admin/settings` (or leave OFF anytime as an emergency kill switch). Remember all transfers are **manual UPI payouts** after bank confirmation — never mark `COMPLETED` without a real verified bank UTR, and keep a 2nd trusted ADMIN planned if post-approval `Reconcile & Release` is ever needed.
 
 ---
 
@@ -63,21 +58,13 @@ For each course:
 - **Blog / Educational Articles (`/admin/articles`):** Title, excerpt, article body, SEO metadata, published status.
 - **Launch Coupons (`/admin/coupons`):** Promo code (e.g., launch discount), `PERCENTAGE` or `FIXED`, usage limit, per-user limit (`1`), expiry date.
 - **Platform Settings (`/admin/settings`):**
-  - Update `support_email` and `support_phone` (currently blank defaults).
-  - Verify `business_info`, referral reward defaults (`10%`, ₹100 eBook / ₹200 Course), and **keep `withdrawals_enabled = false`** until manual payout operations and KYC/TDS compliance are approved.
+  - Update `support_email`, `support_phone`, and verify `business_info` and referral defaults (`10%`, ₹100 eBook / ₹1000 default course, ₹500 minimum payout). Also verify hardcoded legal details (`support@tradegin.in` on `/refund-policy` and `Hyderabad, Telangana` jurisdiction on `/terms`).
 
 ---
 
-## 3. Production Go-Live & Rollback Prerequisites (Approval Gates)
+## 3. Rollback & Deferred Items
 
-Before merging `staging -> master` (`https://tradegin.netlify.app`):
-1. **Production DB Backup Snapshot:** Run `tsx scripts/backup-database-snapshot.ts --env=.env.production.local` and verify snapshot checksum/counts.
-2. **Database Schema Parity:** Verified `6/6` Prisma migrations already applied identically on Production (`ep-wispy-mouse-aoy7hklb`) — zero destructive schema migration needed during release.
-3. **Production Deployment (`master`):** Only with explicit authorization:
-   - `git checkout master && git merge --no-ff staging && git push origin master`
-4. **Production Owner ADMIN Setup:** Register `omkarshihare942@gmail.com` on https://tradegin.netlify.app/signup, confirm registration, and explicitly authorize running:
-   - `ADMIN_EMAIL="omkarshihare942@gmail.com" tsx scripts/bootstrap-admin.ts --env=.env.production.local --promote-existing --confirm-email=omkarshihare942@gmail.com --execute`
-5. **External Configuration Check:**
-   - **Resend Email (`RESEND_API_KEY`):** Configure API key + verified sender domain in Netlify before enabling customer self-service password reset emails (otherwise `/api/auth/forgot-password` fails closed with `503`).
-6. **Instant Rollback Readiness:**
-   - Prior production Netlify deploy `6ae740d456127a90fa53a29b` (`b6c75f8`) remains intact for immediate one-click Netlify rollback without schema downgrade conflicts.
+1. **Pre-Release Production Backup:** Snapshot `backups/production-pre-reset-2026-12-09T18-20-17-791Z.json` (SHA-256 `b48ca624330d78da69b2fe66817319c8d1aa2d5649ea46dcd1fb0f1d434d817f`, `restoreVerified: true`) recorded before release.
+2. **Database Schema Parity:** Verified `6/6` Prisma migrations already applied cleanly on Production (`ep-wispy-mouse-aoy7hklb`) — zero schema changes in release `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d`.
+3. **Instant Rollback Readiness:** Prior production Netlify deploy `6ae740d456127a90fa53a29b` (`b6c75f8`) can be re-published in 1 click without database migration conflicts. Never delete financial or audit records on rollback.
+4. **Deferred Features:** Public forgot-password email recovery (Resend) is deferred; authenticated password change works via `/dashboard/profile`. Cloud object PDF/video file uploads are deferred to Phase 2 (Web Reader & external unlisted/private video embed URLs active in Phase 1).
