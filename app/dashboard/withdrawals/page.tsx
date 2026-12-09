@@ -88,7 +88,15 @@ export default function WithdrawalsPage() {
             amount: `₹${w.amount}`,
             upiId: w.upiId,
             status: w.status,
-            reference: w.reference || (w.status === "APPROVED" ? "Approved — Awaiting UTR" : "Pending Review"),
+            reference:
+              w.reference ||
+              (w.status === "APPROVED"
+                ? "Approved — Awaiting UTR"
+                : w.status === "PROCESSING"
+                ? "Payout Initiated — Settlement Verification in Progress"
+                : w.status === "REJECTED"
+                ? "Rejected — Funds Released"
+                : "Pending Admin Review"),
           }))
         );
       }
@@ -369,7 +377,9 @@ export default function WithdrawalsPage() {
             {withdrawals.length === 0 ? (
               <div className="py-8 text-center border border-dashed border-slate-200 rounded-2xl">
                 <p className="text-xs text-slate-500 font-medium">
-                  No payout requests yet. When withdrawal functionality launches, your requests and bank UTR references will appear here.
+                  {withdrawalsEnabled
+                    ? "No payout requests yet. Submitted manual UPI requests and verified bank UTR references will appear here."
+                    : "No payout requests yet. Once withdrawals are enabled, your requests and bank UTR references will appear here."}
                 </p>
               </div>
             ) : (
@@ -397,6 +407,8 @@ export default function WithdrawalsPage() {
                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                 : wd.status === "APPROVED"
                                 ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                : wd.status === "PROCESSING"
+                                ? "bg-orange-50 text-orange-700 border-orange-200"
                                 : wd.status === "REJECTED"
                                 ? "bg-rose-50 text-rose-700 border-rose-200"
                                 : "bg-amber-50 text-amber-700 border-amber-200"

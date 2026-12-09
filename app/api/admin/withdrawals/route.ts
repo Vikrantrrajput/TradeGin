@@ -43,7 +43,7 @@ export async function GET() {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const [withdrawals, withdrawalsEnabled] = await Promise.all([
+    const [withdrawals, withdrawalsEnabled, activeAdminCount] = await Promise.all([
       prisma.withdrawal.findMany({
         include: {
           user: {
@@ -58,6 +58,7 @@ export async function GET() {
         orderBy: { requestedAt: "desc" },
       }),
       isWithdrawalsEnabled(),
+      prisma.user.count({ where: { role: Role.ADMIN } }),
     ]);
 
     const userIds = Array.from(new Set(withdrawals.map((w) => w.userId)));
@@ -125,7 +126,16 @@ export async function GET() {
       }
     }
 
-    const auditsByWithdrawal = new Map<string, any[]>();
+    const auditsByWithdrawal = new Map<
+      string,
+      Array<{
+        id: string;
+        action: string;
+        actor: string;
+        createdAt: Date;
+        metadata: string | null;
+      }>
+    >();
     for (const log of auditLogs) {
       const list = auditsByWithdrawal.get(log.entityId) ?? [];
       list.push({
@@ -183,11 +193,12 @@ export async function GET() {
       {
         success: true,
         withdrawalsEnabled,
+        activeAdminCount,
         withdrawals: formatted,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Admin withdrawals fetch error:", error);
     return NextResponse.json(
       { error: "Failed to fetch withdrawals" },
@@ -249,7 +260,7 @@ export async function PATCH(req: NextRequest) {
       },
       { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Admin withdrawal update error:", error);
     return NextResponse.json(
       { error: "Failed to update withdrawal" },
