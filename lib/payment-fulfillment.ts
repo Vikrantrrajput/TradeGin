@@ -2,7 +2,11 @@ import { prisma } from "@/lib/db";
 import crypto from "crypto";
 import { Decimal } from "@prisma/client/runtime/library";
 import { NotificationType, PaymentStatus, WebhookProvider, WebhookEventStatus } from "@prisma/client";
-import { processReferralReward, reverseReferralReward } from "@/lib/services";
+import {
+  processReferralReward,
+  reverseReferralReward,
+  reconcileReferralForPurchase,
+} from "@/lib/services";
 import { razorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import {
   getDevPurchaseByOrderId,
@@ -176,8 +180,18 @@ export async function fulfillRazorpayPayment(
     }
   }
 
-  // 3. Idempotency Check: If already marked PAID, return success immediately
+  // 3. Idempotency Check: If already marked PAID, reconcile any pending referral accounting and return success
   if (purchase.paymentStatus === "PAID") {
+    if (isDbRecord) {
+      try {
+        await reconcileReferralForPurchase(purchase.id);
+      } catch (reconcileErr) {
+        console.error("Non-fatal referral reconciliation error on idempotent fulfillment:", {
+          purchaseId: purchase.id,
+          error: reconcileErr,
+        });
+      }
+    }
     return {
       success: true,
       idempotent: true,
@@ -226,7 +240,7 @@ export async function fulfillRazorpayPayment(
           where: { id: purchase.id },
         });
 
-        // Record coupon usage and atomically increment usage quota
+        // Record coupon usage and atomically increment usage quota within limits
         if (freshPurchase.couponCode) {
           const appliedCoupon = await tx.coupon.findUnique({
             where: { code: freshPurchase.couponCode },
@@ -236,20 +250,48 @@ export async function fulfillRazorpayPayment(
               where: { purchaseId: freshPurchase.id },
             });
             if (!existingUsage) {
-              await tx.couponUsage.create({
-                data: {
+              const userUsageCount = await tx.couponUsage.count({
+                where: {
                   couponId: appliedCoupon.id,
                   userId: freshPurchase.userId,
-                  purchaseId: freshPurchase.id,
                 },
               });
+              const perUserAllowed = userUsageCount < (appliedCoupon.perUserLimit || 1);
+              const claimedQuota = perUserAllowed
+                ? await tx.coupon.updateMany({
+                    where: {
+                      id: appliedCoupon.id,
+                      usageCount: { lt: appliedCoupon.usageLimit },
+                    },
+                    data: {
+                      usageCount: { increment: 1 },
+                    },
+                  })
+                : { count: 0 };
 
-              await tx.coupon.update({
-                where: { id: appliedCoupon.id },
-                data: {
-                  usageCount: { increment: 1 },
-                },
-              });
+              if (perUserAllowed && claimedQuota.count === 1) {
+                await tx.couponUsage.create({
+                  data: {
+                    couponId: appliedCoupon.id,
+                    userId: freshPurchase.userId,
+                    purchaseId: freshPurchase.id,
+                  },
+                });
+              } else {
+                await tx.auditLog.create({
+                  data: {
+                    userId: freshPurchase.userId,
+                    action: "COUPON_QUOTA_EXCEEDED_ON_CAPTURE",
+                    entityType: "Purchase",
+                    entityId: freshPurchase.id,
+                    metadata: JSON.stringify({
+                      couponCode: appliedCoupon.code,
+                      perUserAllowed,
+                      claimedCount: claimedQuota.count,
+                    }),
+                  },
+                });
+              }
             }
           }
         }
@@ -272,6 +314,7 @@ export async function fulfillRazorpayPayment(
 
       // Decoupled secondary accounting: Process referral reward outside the critical customer fulfillment transaction.
       // This guarantees that referral calculation cannot roll back or block the customer's paid purchase and content entitlement.
+      // If referral processing fails transiently, record a durable AuditLog marker so retries or reconciliation can heal it idempotently.
       if (!transactionResult.alreadyCompleted) {
         try {
           await processReferralReward(
@@ -280,10 +323,32 @@ export async function fulfillRazorpayPayment(
             transactionResult.purchase.productType,
             Number(transactionResult.purchase.finalPrice)
           );
-        } catch (refErr) {
+        } catch (refErr: any) {
           console.error("Non-fatal referral processing error during payment fulfillment:", {
             purchaseId: transactionResult.purchase.id,
-            error: refErr,
+            error: refErr?.message || refErr,
+          });
+          await prisma.auditLog
+            .create({
+              data: {
+                userId: transactionResult.purchase.userId,
+                action: "REFERRAL_REWARD_PENDING_RETRY",
+                entityType: "Purchase",
+                entityId: transactionResult.purchase.id,
+                metadata: JSON.stringify({
+                  error: String(refErr?.message || refErr).slice(0, 500),
+                }),
+              },
+            })
+            .catch(() => {});
+        }
+      } else {
+        try {
+          await reconcileReferralForPurchase(transactionResult.purchase.id);
+        } catch (reconcileErr) {
+          console.error("Non-fatal referral reconciliation error after concurrent fulfillment:", {
+            purchaseId: transactionResult.purchase.id,
+            error: reconcileErr,
           });
         }
       }

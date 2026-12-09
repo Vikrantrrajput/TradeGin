@@ -39,7 +39,8 @@ export async function GET(
 
     return NextResponse.json({ success: true, strategy });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    console.error("Strategy fetch error:", err);
+    return NextResponse.json({ success: false, error: "Failed to fetch strategy" }, { status: 500 });
   }
 }
 
@@ -88,7 +89,7 @@ export async function PATCH(
     return NextResponse.json({ success: true, strategy: updated });
   } catch (err: any) {
     console.error("Strategy update error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to update strategy" }, { status: 500 });
   }
 }
 
@@ -108,7 +109,7 @@ export async function DELETE(
     return NextResponse.json({ success: true, message: "Strategy deleted successfully" });
   } catch (err: any) {
     console.error("Strategy deletion error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to delete strategy" }, { status: 500 });
   }
 }
 

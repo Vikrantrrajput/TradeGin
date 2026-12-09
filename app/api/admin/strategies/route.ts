@@ -31,7 +31,7 @@ export async function GET() {
     return NextResponse.json({ success: true, strategies });
   } catch (err: any) {
     console.error("Admin strategies fetch error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to load strategies" }, { status: 500 });
   }
 }
 
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, strategy: created }, { status: 201 });
   } catch (err: any) {
     console.error("Admin strategy creation error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to create strategy" }, { status: 500 });
   }
 }
 

@@ -97,6 +97,7 @@ export const DEFAULT_PLATFORM_SETTINGS = [
   { key: "support_phone", value: "", description: "Support contact phone number (To be announced)" },
   { key: "business_info", value: "TradeGin Digital Education Platform", description: "Legal business entity name" },
   { key: "referral_program_enabled", value: "true", description: "Referral reward system active flag" },
+  { key: "withdrawals_enabled", value: "false", description: "Manual UPI withdrawal request toggle (OFF until approved)" },
   { key: "referral_commission_percent", value: "10", description: "[BUSINESS DEFAULT] Default referral percentage (10%)" },
   { key: "ebook_referral_amount", value: "100", description: "[BUSINESS DEFAULT] Fixed referral reward for eBook (₹100)" },
   { key: "course_referral_amount", value: "200", description: "[BUSINESS DEFAULT] Fixed referral reward for Course (₹200)" },
@@ -133,8 +134,12 @@ function loadEnvFileIfSpecified(args: string[]) {
   }
 }
 
-export async function bootstrapSystem(options: { dryRun?: boolean } = { dryRun: true }) {
+export async function bootstrapSystem(
+  options: { dryRun?: boolean; promoteExisting?: boolean; confirmEmail?: string } = { dryRun: true }
+) {
   const isExecute = !options.dryRun;
+  const isPromoteExisting = Boolean(options.promoteExisting);
+  const confirmEmail = options.confirmEmail?.trim().toLowerCase();
 
   // 1. Audit Database Connection Target
   const pooledUrl = process.env.DATABASE_URL;
@@ -196,44 +201,70 @@ export async function bootstrapSystem(options: { dryRun?: boolean } = { dryRun: 
       );
     }
 
-    // If password not provided in environment, prompt interactively if in TTY
-    if (!adminPassword && process.stdin.isTTY) {
-      console.log(`🔐 Prompting for administrator password securely (input will not be displayed or saved in shell history):`);
-      adminPassword = await promptHiddenPassword("Enter administrator password: ");
-    }
+    if (isPromoteExisting) {
+      if (!confirmEmail || confirmEmail !== adminEmail) {
+        throw new Error(
+          "Admin promotion halted: --confirm-email=<email> must be explicitly provided and must match ADMIN_EMAIL."
+        );
+      }
+    } else {
+      // If password not provided in environment, prompt interactively if in TTY
+      if (!adminPassword && process.stdin.isTTY) {
+        console.log(`🔐 Prompting for administrator password securely (input will not be displayed or saved in shell history):`);
+        adminPassword = await promptHiddenPassword("Enter administrator password: ");
+      }
 
-    if (!adminPassword) {
-      throw new Error(
-        "Admin provisioning halted: ADMIN_PASSWORD is required. Provide it securely via interactive prompt or ADMIN_PASSWORD environment variable."
-      );
-    }
+      if (!adminPassword) {
+        throw new Error(
+          "Admin provisioning halted: ADMIN_PASSWORD is required. Provide it securely via interactive prompt or ADMIN_PASSWORD environment variable."
+        );
+      }
 
-    if (adminPassword.length < 8) {
-      throw new Error(
-        "Admin provisioning halted: ADMIN_PASSWORD must be at least 8 characters long."
-      );
-    }
+      if (adminPassword.length < 8) {
+        throw new Error(
+          "Admin provisioning halted: ADMIN_PASSWORD must be at least 8 characters long."
+        );
+      }
 
-    if (DISALLOWED_PASSWORDS.has(adminPassword.toLowerCase())) {
-      throw new Error(
-        "Admin provisioning halted: ADMIN_PASSWORD cannot be a predictable or default password. Please supply a strong, unique password."
-      );
+      if (DISALLOWED_PASSWORDS.has(adminPassword.toLowerCase())) {
+        throw new Error(
+          "Admin provisioning halted: ADMIN_PASSWORD cannot be a predictable or default password. Please supply a strong, unique password."
+        );
+      }
     }
 
     // 3. Check Existing User Status
     const existingUser = await prisma.user.findUnique({
       where: { email: adminEmail },
-      select: { id: true, email: true, role: true },
+      select: { id: true, email: true, role: true, passwordHash: true },
     });
 
     if (existingUser) {
       if (existingUser.role === Role.ADMIN) {
         console.log(`ℹ️ Admin account (${adminEmail}) already exists. Credentials and role preserved without modification.`);
+      } else if (isPromoteExisting) {
+        if (!existingUser.passwordHash) {
+          throw new Error(
+            `Admin promotion halted: Existing user '${adminEmail}' has no password hash configured.`
+          );
+        }
+        const [purchaseCount, ledgerCount] = await Promise.all([
+          prisma.purchase.count({ where: { userId: existingUser.id } }),
+          prisma.earningsLedger.count({ where: { userId: existingUser.id } }),
+        ]);
+        console.log(
+          `✅ Verified existing account (${adminEmail}, role=${existingUser.role}) eligible for explicit one-time promotion. ` +
+          `Existing passwordHash, ${purchaseCount} purchase(s), and ${ledgerCount} ledger entry(ies) will be preserved.`
+        );
       } else {
         throw new Error(
           `Security violation: User '${adminEmail}' already exists with role '${existingUser.role}'. Promoting regular users to ADMIN or overwriting credentials during bootstrap is strictly prohibited.`
         );
       }
+    } else if (isPromoteExisting) {
+      throw new Error(
+        `Admin promotion halted: No existing account found for '${adminEmail}'. Register first or run without --promote-existing to create a new admin.`
+      );
     } else {
       console.log(`✅ Target admin account (${adminEmail}) is available for creation.`);
     }
@@ -253,7 +284,11 @@ export async function bootstrapSystem(options: { dryRun?: boolean } = { dryRun: 
     if (!isExecute) {
       console.log("\n🔍 DRY RUN SUMMARY:");
       console.log(`   - Database Target: ${targetHost} (${targetDb})`);
-      console.log(`   - Admin Account to Provision: ${adminEmail} (Role: ADMIN)`);
+      console.log(
+        isPromoteExisting
+          ? `   - Action: Promote existing user ${adminEmail} (${existingUser?.role} -> ADMIN, credentials preserved)`
+          : `   - Admin Account to Provision: ${adminEmail} (Role: ADMIN)`
+      );
       console.log(`   - Settings to Initialize: ${missingSettings.length}`);
       console.log("   - Catalogue Records Created: Exactly 0 (No demo content)");
       console.log("\nTo execute live bootstrap, pass --execute flag with valid credentials.");
@@ -276,9 +311,30 @@ export async function bootstrapSystem(options: { dryRun?: boolean } = { dryRun: 
     }
     console.log("✅ Platform settings verified and initialized.");
 
-    // B. Provision Admin User (if not already existing)
-    if (!existingUser) {
-      const passwordHash = await bcrypt.hash(adminPassword, 12);
+    // B. Provision or Promote Admin User
+    if (existingUser && isPromoteExisting && existingUser.role !== Role.ADMIN) {
+      await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: existingUser.id },
+          data: { role: Role.ADMIN },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: existingUser.id,
+            action: "ADMIN_PROMOTED_CLI",
+            entityType: "User",
+            entityId: existingUser.id,
+            metadata: JSON.stringify({
+              previousRole: existingUser.role,
+              newRole: Role.ADMIN,
+              targetHost,
+            }),
+          },
+        });
+      });
+      console.log(`✅ Existing account (${adminEmail}) explicitly promoted to ADMIN (passwordHash and purchase history preserved).`);
+    } else if (!existingUser) {
+      const passwordHash = await bcrypt.hash(adminPassword!, 12);
       let referralCode = "TGADMIN";
       const existingCode = await prisma.user.findUnique({
         where: { referralCode },
@@ -288,13 +344,25 @@ export async function bootstrapSystem(options: { dryRun?: boolean } = { dryRun: 
         referralCode = "TGADM" + crypto.randomBytes(2).toString("hex").toUpperCase();
       }
 
-      await prisma.user.create({
+      const createdAdmin = await prisma.user.create({
         data: {
           name: adminName,
           email: adminEmail,
           passwordHash,
           role: Role.ADMIN,
           referralCode,
+        },
+      });
+      await prisma.auditLog.create({
+        data: {
+          userId: createdAdmin.id,
+          action: "ADMIN_PROVISIONED_CLI",
+          entityType: "User",
+          entityId: createdAdmin.id,
+          metadata: JSON.stringify({
+            role: Role.ADMIN,
+            targetHost,
+          }),
         },
       });
       console.log(`✅ Administrator account (${adminEmail}) successfully provisioned.`);
@@ -311,7 +379,10 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   loadEnvFileIfSpecified(args);
   const isExecute = args.includes("--execute");
-  bootstrapSystem({ dryRun: !isExecute }).catch((err) => {
+  const promoteExisting = args.includes("--promote-existing");
+  const confirmArg = args.find((a) => a.startsWith("--confirm-email="));
+  const confirmEmail = confirmArg ? confirmArg.slice("--confirm-email=".length) : undefined;
+  bootstrapSystem({ dryRun: !isExecute, promoteExisting, confirmEmail }).catch((err) => {
     console.error("Bootstrap error:", err.message);
     process.exit(1);
   });

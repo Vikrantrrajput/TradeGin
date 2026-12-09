@@ -25,6 +25,7 @@ export default function AdminSettingsPage() {
   const [businessInfo, setBusinessInfo] = useState("TradeGin Digital Education Platform");
 
   const [referralProgramEnabled, setReferralProgramEnabled] = useState(true);
+  const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(false);
   const [referralCommissionPercent, setReferralCommissionPercent] = useState(10);
   const [ebookReferralAmount, setEbookReferralAmount] = useState(100);
   const [courseReferralAmount, setCourseReferralAmount] = useState(1000);
@@ -35,6 +36,7 @@ export default function AdminSettingsPage() {
   const [policyRefundUrl, setPolicyRefundUrl] = useState("/refund-policy");
 
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -50,6 +52,7 @@ export default function AdminSettingsPage() {
           setSupportPhone(data.settings.supportPhone || "");
           setBusinessInfo(data.settings.businessInfo || "TradeGin Digital Education Platform");
           setReferralProgramEnabled(data.settings.referralProgramEnabled !== false);
+          setWithdrawalsEnabled(data.settings.withdrawalsEnabled === true);
           setReferralCommissionPercent(data.settings.referralCommissionPercent || 10);
           setEbookReferralAmount(data.settings.ebookReferralAmount || 100);
           setCourseReferralAmount(data.settings.courseReferralAmount || 1000);
@@ -74,9 +77,10 @@ export default function AdminSettingsPage() {
     e.preventDefault();
     setIsSaving(true);
     setSaved(false);
+    setSaveError("");
 
     try {
-      await fetch("/api/admin/settings", {
+      const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -85,6 +89,7 @@ export default function AdminSettingsPage() {
           supportPhone,
           businessInfo,
           referralProgramEnabled,
+          withdrawalsEnabled,
           referralCommissionPercent,
           ebookReferralAmount,
           courseReferralAmount,
@@ -94,11 +99,15 @@ export default function AdminSettingsPage() {
           policyRefundUrl,
         }),
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveError(data.error || "Failed to save settings.");
+        return;
+      }
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch {
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
+      setSaveError("Network error while saving settings. Please verify connection and try again.");
     } finally {
       setIsSaving(false);
     }
@@ -133,6 +142,13 @@ export default function AdminSettingsPage() {
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2.5 animate-in fade-in duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>Platform settings updated and persisted successfully!</span>
+        </div>
+      )}
+
+      {saveError && (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2.5">
+          <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0" />
+          <span>{saveError}</span>
         </div>
       )}
 
@@ -280,6 +296,28 @@ export default function AdminSettingsPage() {
                 className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
               />
             </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                Manual Affiliate Withdrawals Activation
+              </div>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Keep OFF until payout operations, KYC/TDS procedures, and admin controls are approved. When enabled, verified users can submit manual UPI payout requests.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWithdrawalsEnabled(!withdrawalsEnabled)}
+              className={`shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+                withdrawalsEnabled
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : "bg-amber-50 text-amber-800 border-amber-200"
+              }`}
+            >
+              {withdrawalsEnabled ? "Manual Withdrawals ENABLED" : "Withdrawals DISABLED (Safe Default)"}
+            </button>
           </div>
         </div>
 

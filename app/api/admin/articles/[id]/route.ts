@@ -36,7 +36,8 @@ export async function GET(
 
     return NextResponse.json({ success: true, article });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    console.error("Article fetch error:", err);
+    return NextResponse.json({ success: false, error: "Failed to fetch article" }, { status: 500 });
   }
 }
 
@@ -91,7 +92,7 @@ export async function PATCH(
     return NextResponse.json({ success: true, article: updated });
   } catch (err: any) {
     console.error("Article update error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to update article" }, { status: 500 });
   }
 }
 
@@ -111,7 +112,7 @@ export async function DELETE(
     return NextResponse.json({ success: true, message: "Article deleted successfully" });
   } catch (err: any) {
     console.error("Article deletion error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to delete article" }, { status: 500 });
   }
 }
 

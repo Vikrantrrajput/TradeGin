@@ -93,11 +93,12 @@ export async function POST(req: NextRequest) {
 
     // Check discount coupons strictly in PostgreSQL
     let discountAmount = 0;
-    if (couponCode) {
-      const normalizedCode = couponCode.toUpperCase().trim();
+    let normalizedCouponCode: string | null = null;
+    if (couponCode && couponCode.trim()) {
+      normalizedCouponCode = couponCode.toUpperCase().trim();
       try {
         const coupon = await prisma.coupon.findUnique({
-          where: { code: normalizedCode },
+          where: { code: normalizedCouponCode },
         });
 
         if (!coupon || !coupon.active) {
@@ -170,55 +171,72 @@ export async function POST(req: NextRequest) {
     discountAmount = Math.min(price, Math.round(discountAmount));
     const finalPrice = Math.max(0, price - discountAmount);
 
-    // Free order bypass
+    // Free order bypass (with atomic coupon quota transaction)
     if (finalPrice === 0) {
       const freeId = `free_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       let purchaseId = freeId;
       try {
-        const purchase = await prisma.purchase.create({
-          data: {
-            userId,
-            productId: canonicalProductId,
-            productType,
-            originalPrice: price,
-            discountAmount,
-            finalPrice: 0,
-            couponCode: couponCode || null,
-            paymentStatus: "PAID",
-            stripePaymentId: freeId,
-          },
-        });
-        purchaseId = purchase.id;
-
-        // Record coupon usage on free order
-        if (couponCode) {
-          const appliedCoupon = await prisma.coupon.findUnique({
-            where: { code: couponCode.toUpperCase().trim() },
+        const purchase = await prisma.$transaction(async (tx) => {
+          const created = await tx.purchase.create({
+            data: {
+              userId,
+              productId: canonicalProductId,
+              productType,
+              originalPrice: price,
+              discountAmount,
+              finalPrice: 0,
+              couponCode: normalizedCouponCode,
+              paymentStatus: "PAID",
+              stripePaymentId: freeId,
+            },
           });
-          if (appliedCoupon) {
-            await prisma.couponUsage.create({
+
+          if (normalizedCouponCode) {
+            const appliedCoupon = await tx.coupon.findUnique({
+              where: { code: normalizedCouponCode },
+            });
+            if (!appliedCoupon || !appliedCoupon.active) {
+              throw new Error("COUPON_INVALID: Coupon is no longer active.");
+            }
+            const userUsageCount = await tx.couponUsage.count({
+              where: { couponId: appliedCoupon.id, userId },
+            });
+            if (userUsageCount >= (appliedCoupon.perUserLimit || 1)) {
+              throw new Error("COUPON_LIMIT_REACHED: Per-user coupon redemption limit reached.");
+            }
+            const claimed = await tx.coupon.updateMany({
+              where: {
+                id: appliedCoupon.id,
+                active: true,
+                usageCount: { lt: appliedCoupon.usageLimit },
+              },
+              data: { usageCount: { increment: 1 } },
+            });
+            if (claimed.count !== 1) {
+              throw new Error("COUPON_LIMIT_REACHED: Coupon usage limit has been reached.");
+            }
+            await tx.couponUsage.create({
               data: {
                 couponId: appliedCoupon.id,
                 userId,
-                purchaseId,
+                purchaseId: created.id,
               },
             });
-            await prisma.coupon.update({
-              where: { id: appliedCoupon.id },
-              data: { usageCount: { increment: 1 } },
-            });
           }
-        }
-      } catch (dbErr) {
-        if (process.env.NODE_ENV === "production" || isRazorpayConfigured) {
-          console.error("Database error creating free purchase:", dbErr);
+
+          return created;
+        });
+        purchaseId = purchase.id;
+      } catch (dbErr: any) {
+        if (typeof dbErr?.message === "string" && (dbErr.message.startsWith("COUPON_LIMIT_REACHED:") || dbErr.message.startsWith("COUPON_INVALID:"))) {
           return NextResponse.json(
-            { error: "Database unavailable to record free purchase. Please try again later." },
-            { status: 503 }
+            { error: dbErr.message.split(": ")[1] || "Coupon limit reached." },
+            { status: 400 }
           );
         }
+        console.error("Database error creating free purchase:", dbErr);
         return NextResponse.json(
-          { error: "Database unavailable to record free purchase." },
+          { error: "Database unavailable to record free purchase. Please try again later." },
           { status: 503 }
         );
       }
@@ -246,17 +264,20 @@ export async function POST(req: NextRequest) {
             userId,
             productId: canonicalProductId,
             productType,
-            couponCode: couponCode || "",
+            couponCode: normalizedCouponCode || "",
           },
         };
         razorpayOrder = await razorpay.orders.create(options);
       } catch (rzpErr: any) {
-        console.warn("Real Razorpay API call failed, falling back to simulated order mode:", rzpErr?.message || rzpErr);
-        razorpayOrder = null;
+        console.error("Real Razorpay API order creation failed:", rzpErr?.message || rzpErr);
+        return NextResponse.json(
+          { error: "Payment gateway is temporarily unavailable. Please try again." },
+          { status: 502 }
+        );
       }
     }
 
-    // If Razorpay gateway is not configured or failed:
+    // If Razorpay gateway is not configured:
     if (!razorpayOrder) {
       if (process.env.NODE_ENV === "production") {
         return NextResponse.json(
@@ -276,7 +297,7 @@ export async function POST(req: NextRequest) {
             originalPrice: price,
             discountAmount,
             finalPrice,
-            couponCode: couponCode || null,
+            couponCode: normalizedCouponCode,
             paymentStatus: "PENDING",
             stripePaymentId: simOrderId,
             stripeSessionId: simOrderId,
@@ -316,7 +337,7 @@ export async function POST(req: NextRequest) {
           originalPrice: price,
           discountAmount,
           finalPrice,
-          couponCode: couponCode || null,
+          couponCode: normalizedCouponCode,
           paymentStatus: "PENDING",
           razorpayOrderId: razorpayOrder.id,
           stripePaymentId: razorpayOrder.id,

@@ -9,6 +9,12 @@ const loginSchema = z.object({
   password: z.string().min(6),
 });
 
+export function isArchivedAccountEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const low = email.toLowerCase().trim();
+  return low.endsWith("@demo-reset.tradegin.invalid") || low.endsWith("@released.tradegin.invalid");
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
   session: {
@@ -32,6 +38,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const { email, password } = parsed.data;
         const normalizedEmail = email.toLowerCase().trim();
+        if (isArchivedAccountEmail(normalizedEmail)) return null;
 
         const isProduction = process.env.NODE_ENV === "production";
 
@@ -109,10 +116,36 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.id = user.id;
         token.role = (user as { role: string }).role || "USER";
         token.referralCode = (user as { referralCode: string }).referralCode || "TGREF";
+        token.invalidated = false;
+        return token;
       }
+
+      if (token.invalidated || !token.id) {
+        return { ...token, id: "", role: "", invalidated: true };
+      }
+
+      const isProduction = process.env.NODE_ENV === "production";
+      try {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: token.id as string },
+          select: { id: true, email: true, role: true },
+        });
+        if (!dbUser || isArchivedAccountEmail(dbUser.email)) {
+          return { ...token, id: "", role: "", invalidated: true };
+        }
+        token.role = dbUser.role;
+      } catch {
+        if (isProduction) {
+          return { ...token, id: "", role: "", invalidated: true };
+        }
+      }
+
       return token;
     },
     async session({ session, token }) {
+      if (token?.invalidated || !token?.id) {
+        return { ...session, user: { ...session.user, id: "", role: "", email: "" } };
+      }
       if (token && session.user) {
         session.user.id = token.id as string;
         session.user.role = token.role as string;

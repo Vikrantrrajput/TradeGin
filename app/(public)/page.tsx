@@ -21,6 +21,8 @@ import { StrategyCard } from "@/components/products/StrategyCard";
 import { MarketPulseTicker } from "@/components/layout/MarketPulseTicker";
 import { prisma } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   let featuredEbooks: any[] = [];
   let featuredCourses: any[] = [];

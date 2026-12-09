@@ -21,6 +21,7 @@ export async function GET() {
         supportPhone: configMap["support_phone"] || "",
         businessInfo: configMap["business_info"] || "TradeGin Digital Education Platform",
         referralProgramEnabled: configMap["referral_program_enabled"] !== "false",
+        withdrawalsEnabled: configMap["withdrawals_enabled"] === "true",
         referralCommissionPercent: Number(configMap["referral_commission_percent"] || 10),
         ebookReferralAmount: Number(configMap["ebook_referral_amount"] || 100),
         courseReferralAmount: Number(configMap["course_referral_amount"] || 1000),
@@ -31,6 +32,10 @@ export async function GET() {
       },
     });
   } catch (err) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("Prisma settings query failed:", err);
+      return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
+    }
     console.warn("Prisma settings query skipped, using defaults:", err);
     return NextResponse.json({
       success: true,
@@ -40,6 +45,7 @@ export async function GET() {
         supportPhone: "",
         businessInfo: "TradeGin Digital Education Platform",
         referralProgramEnabled: true,
+        withdrawalsEnabled: false,
         referralCommissionPercent: 10,
         ebookReferralAmount: 100,
         courseReferralAmount: 1000,
@@ -54,8 +60,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
 
     const body = await req.json();
     const {
@@ -64,6 +70,7 @@ export async function POST(req: NextRequest) {
       supportPhone,
       businessInfo,
       referralProgramEnabled,
+      withdrawalsEnabled,
       referralCommissionPercent,
       ebookReferralAmount,
       courseReferralAmount,
@@ -79,7 +86,8 @@ export async function POST(req: NextRequest) {
     if (supportEmail !== undefined) updates.push({ key: "support_email", value: String(supportEmail).trim() });
     if (supportPhone !== undefined) updates.push({ key: "support_phone", value: String(supportPhone).trim() });
     if (businessInfo !== undefined) updates.push({ key: "business_info", value: String(businessInfo).trim() });
-    if (referralProgramEnabled !== undefined) updates.push({ key: "referral_program_enabled", value: String(referralProgramEnabled) });
+    if (referralProgramEnabled !== undefined) updates.push({ key: "referral_program_enabled", value: String(Boolean(referralProgramEnabled)) });
+    if (withdrawalsEnabled !== undefined) updates.push({ key: "withdrawals_enabled", value: String(withdrawalsEnabled === true) });
     if (referralCommissionPercent !== undefined) updates.push({ key: "referral_commission_percent", value: String(referralCommissionPercent) });
     if (ebookReferralAmount !== undefined) updates.push({ key: "ebook_referral_amount", value: String(ebookReferralAmount) });
     if (courseReferralAmount !== undefined) updates.push({ key: "course_referral_amount", value: String(courseReferralAmount) });
@@ -96,7 +104,24 @@ export async function POST(req: NextRequest) {
           create: { key: item.key, value: item.value },
         });
       }
+      await prisma.auditLog.create({
+        data: {
+          userId: session.user.id,
+          action: "PLATFORM_SETTINGS_UPDATED",
+          entityType: "PlatformSetting",
+          entityId: "platform",
+          metadata: JSON.stringify({
+            updatedKeys: updates.map((u) => u.key),
+            withdrawalsEnabled:
+              withdrawalsEnabled !== undefined ? withdrawalsEnabled === true : undefined,
+          }),
+        },
+      });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma settings save failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to save settings" }, { status: 503 });
+      }
       console.warn("DB offline for settings save, returning optimistic response:", dbError);
     }
 

@@ -72,6 +72,11 @@ export default function CourseLearningPlayerPage() {
           setIsEntitled(true);
           setCourseTitle(data.course.title || "Trading Masterclass Video Course");
           setLessons(data.course.lessons || []);
+          setCompletedLessons(
+            Array.isArray(data.course.completedLessonIds)
+              ? data.course.completedLessonIds
+              : []
+          );
         } else {
           setIsEntitled(false);
           setLessons([]);
@@ -93,12 +98,27 @@ export default function CourseLearningPlayerPage() {
   const currentLesson = lessons[activeLessonIdx] || null;
   const isLessonCompleted = currentLesson ? completedLessons.includes(currentLesson.id) : false;
 
-  const toggleComplete = () => {
+  const toggleComplete = async () => {
     if (!currentLesson) return;
-    if (isLessonCompleted) {
-      setCompletedLessons(completedLessons.filter((id) => id !== currentLesson.id));
-    } else {
-      setCompletedLessons([...completedLessons, currentLesson.id]);
+    const nextCompleted = !isLessonCompleted;
+    const prevList = completedLessons;
+    const nextList = nextCompleted
+      ? [...prevList, currentLesson.id]
+      : prevList.filter((id) => id !== currentLesson.id);
+
+    setCompletedLessons(nextList);
+
+    try {
+      const res = await fetch(`/api/user/courses/${courseId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lessonId: currentLesson.id, completed: nextCompleted }),
+      });
+      if (!res.ok) {
+        setCompletedLessons(prevList);
+      }
+    } catch {
+      setCompletedLessons(prevList);
     }
   };
 

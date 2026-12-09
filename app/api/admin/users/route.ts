@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
+    const { session, error } = await requireAdmin();
     if (error) return error;
 
     const body = await req.json();
@@ -127,11 +127,29 @@ export async function PATCH(req: NextRequest) {
 
     const { userId, role } = parsed.data;
 
+    if (session?.user?.id === userId && role !== "ADMIN") {
+      return NextResponse.json(
+        { error: "Administrators cannot revoke their own ADMIN role." },
+        { status: 400 }
+      );
+    }
+
     try {
       await prisma.user.update({
         where: { id: userId },
         data: { role },
       });
+      await prisma.auditLog
+        .create({
+          data: {
+            userId: session?.user?.id,
+            action: "ADMIN_USER_ROLE_UPDATED",
+            entityType: "User",
+            entityId: userId,
+            metadata: JSON.stringify({ newRole: role }),
+          },
+        })
+        .catch(() => {});
       return NextResponse.json({ success: true, message: `User role updated to ${role}` });
     } catch (dbErr) {
       console.error("Database error updating user role:", dbErr);

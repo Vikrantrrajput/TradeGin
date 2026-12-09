@@ -60,6 +60,19 @@ export async function GET(
     }
 
     if (dbCourse) {
+      const lessonIds = dbCourse.lessons.map((ls: { id: string }) => ls.id);
+      const progressRows =
+        lessonIds.length > 0
+          ? await prisma.lessonProgress.findMany({
+              where: {
+                userId,
+                lessonId: { in: lessonIds },
+                completed: true,
+              },
+              select: { lessonId: true },
+            })
+          : [];
+
       return NextResponse.json({
         success: true,
         course: {
@@ -71,6 +84,7 @@ export async function GET(
             ? { id: dbCourse.category.id, name: dbCourse.category.name, slug: dbCourse.category.slug }
             : null,
           thumbnail: dbCourse.thumbnail,
+          completedLessonIds: progressRows.map((p) => p.lessonId),
           lessons: dbCourse.lessons.map((ls: any) => ({
             id: ls.id,
             title: ls.title,
@@ -121,6 +135,84 @@ export async function GET(
     console.error("Error retrieving protected course:", error);
     return NextResponse.json(
       { error: "Internal server error retrieving protected course" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const userId = session.user.id;
+
+    const entitlement = await checkProductEntitlement({
+      userId,
+      productIdOrSlug: id,
+      productType: "COURSE",
+      userRole: session.user.role,
+    });
+
+    if (!entitlement.hasAccess) {
+      return NextResponse.json(
+        { error: "Access denied. You are not enrolled in this course." },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    const lessonId = typeof body?.lessonId === "string" ? body.lessonId.trim() : "";
+    const completed = Boolean(body?.completed);
+
+    if (!lessonId) {
+      return NextResponse.json({ error: "Missing lessonId" }, { status: 400 });
+    }
+
+    const lesson = await prisma.courseLesson.findFirst({
+      where: {
+        id: lessonId,
+        course: {
+          OR: [{ id }, { slug: id }],
+          active: true,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (!lesson) {
+      return NextResponse.json({ error: "Lesson not found for this course" }, { status: 404 });
+    }
+
+    await prisma.lessonProgress.upsert({
+      where: {
+        userId_lessonId: {
+          userId,
+          lessonId: lesson.id,
+        },
+      },
+      update: {
+        completed,
+        watchedAt: new Date(),
+      },
+      create: {
+        userId,
+        lessonId: lesson.id,
+        completed,
+      },
+    });
+
+    return NextResponse.json({ success: true, lessonId: lesson.id, completed });
+  } catch (error) {
+    console.error("Error saving lesson progress:", error);
+    return NextResponse.json(
+      { error: "Failed to save lesson progress" },
       { status: 500 }
     );
   }

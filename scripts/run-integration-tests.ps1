@@ -225,6 +225,18 @@ try {
         Write-Host "[FAIL] Phase 1 Launch Checks suite returned non-zero exit code ($testExitCode2)" -ForegroundColor Red
         Write-Host ""
         exit $testExitCode2
+    }
+
+    Write-Host ""
+    Write-Host "Executing Phase 2 Hardening & Concurrency Integration Suite (5 Checks)..." -ForegroundColor Cyan
+    cmd.exe /c "npx.cmd tsx scripts/integration/phase2-hardening-regression.ts"
+    $testExitCode3 = $LASTEXITCODE
+
+    if ($testExitCode3 -ne 0) {
+        Write-Host ""
+        Write-Host "[FAIL] Phase 2 Hardening Integration suite returned non-zero exit code ($testExitCode3)" -ForegroundColor Red
+        Write-Host ""
+        exit $testExitCode3
     } else {
         Write-Host ""
         Write-Host "[SUCCESS] All integration suites executed successfully against disposable Neon branch." -ForegroundColor Green

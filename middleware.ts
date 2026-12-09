@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 
 export default auth((req) => {
   const { nextUrl, auth: session } = req;
-  const isLoggedIn = !!session?.user;
-  const isAdmin = session?.user?.role === "ADMIN";
+  const isLoggedIn = !!session?.user?.id;
+  const isAdmin = isLoggedIn && session?.user?.role === "ADMIN";
 
   // Protect /dashboard routes
   if (nextUrl.pathname.startsWith("/dashboard")) {
@@ -25,7 +25,7 @@ export default auth((req) => {
 
   // Redirect logged-in users away from auth pages
   if (isLoggedIn && (nextUrl.pathname === "/login" || nextUrl.pathname === "/signup")) {
-    return NextResponse.redirect(new URL("/dashboard", nextUrl));
+    return NextResponse.redirect(new URL(isAdmin ? "/admin" : "/dashboard", nextUrl));
   }
 
   return NextResponse.next();
