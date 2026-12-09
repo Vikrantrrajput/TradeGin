@@ -165,6 +165,8 @@ export interface EntityTracker {
   refundRecordIds: string[];
   referralIds: string[];
   earningsLedgerIds: string[];
+  withdrawalIds: string[];
+  auditLogIds: string[];
   notificationIds: string[];
   purchaseIds: string[];
   courseLessonIds: string[];
@@ -196,6 +198,8 @@ export interface TestContext {
     refundRecord: (id: string) => void;
     referral: (id: string) => void;
     earningsLedger: (id: string) => void;
+    withdrawal: (id: string) => void;
+    auditLog: (id: string) => void;
     notification: (id: string) => void;
     webhookEvent: (id: string) => void;
   };
@@ -241,6 +245,8 @@ export async function initTestContext(): Promise<TestContext> {
     refundRecordIds: [],
     referralIds: [],
     earningsLedgerIds: [],
+    withdrawalIds: [],
+    auditLogIds: [],
     notificationIds: [],
     purchaseIds: [],
     courseLessonIds: [],
@@ -268,6 +274,8 @@ export async function initTestContext(): Promise<TestContext> {
     refundRecord: (id: string) => { if (id && !trackedIds.refundRecordIds.includes(id)) trackedIds.refundRecordIds.push(id); },
     referral: (id: string) => { if (id && !trackedIds.referralIds.includes(id)) trackedIds.referralIds.push(id); },
     earningsLedger: (id: string) => { if (id && !trackedIds.earningsLedgerIds.includes(id)) trackedIds.earningsLedgerIds.push(id); },
+    withdrawal: (id: string) => { if (id && !trackedIds.withdrawalIds.includes(id)) trackedIds.withdrawalIds.push(id); },
+    auditLog: (id: string) => { if (id && !trackedIds.auditLogIds.includes(id)) trackedIds.auditLogIds.push(id); },
     notification: (id: string) => { if (id && !trackedIds.notificationIds.includes(id)) trackedIds.notificationIds.push(id); },
     webhookEvent: (id: string) => { if (id && !trackedIds.webhookEventIds.includes(id)) trackedIds.webhookEventIds.push(id); },
   };
@@ -412,6 +420,34 @@ export async function cleanupTestRun(ctx: TestContext): Promise<void> {
       },
     });
 
+    // 8b. AuditLog (by tracked IDs, withdrawal entityIds, or tracked userIds)
+    if (
+      trackedIds.auditLogIds.length > 0 ||
+      trackedIds.withdrawalIds.length > 0 ||
+      trackedIds.userIds.length > 0
+    ) {
+      await prisma.auditLog.deleteMany({
+        where: {
+          OR: [
+            ...(trackedIds.auditLogIds.length > 0 ? [{ id: { in: trackedIds.auditLogIds } }] : []),
+            ...(trackedIds.withdrawalIds.length > 0 ? [{ entityId: { in: trackedIds.withdrawalIds } }] : []),
+            ...(trackedIds.userIds.length > 0 ? [{ userId: { in: trackedIds.userIds } }] : []),
+          ],
+        },
+      });
+    }
+
+    // 8c. Withdrawal (child of User)
+    const delWithdrawals = await prisma.withdrawal.deleteMany({
+      where: {
+        OR: [
+          ...(trackedIds.withdrawalIds.length > 0 ? [{ id: { in: trackedIds.withdrawalIds } }] : []),
+          ...(trackedIds.userIds.length > 0 ? [{ userId: { in: trackedIds.userIds } }] : []),
+          { user: { email: { contains: runId } } },
+        ],
+      },
+    });
+
     // 9. EarningsLedger (child of User)
     const delLedger = await prisma.earningsLedger.deleteMany({
       where: {
@@ -460,7 +496,7 @@ export async function cleanupTestRun(ctx: TestContext): Promise<void> {
       `Cleanup finished: ${delUsers.count} users, ${delCategories.count} categories, ` +
       `${delCourses.count} courses, ${delLessons.count} lessons, ${delEbooks.count} ebooks, ` +
       `${delCoupons.count} coupons, ${delPurchases.count} purchases, ${delUsages.count} couponUsages, ` +
-      `${delReferrals.count} referrals, ${delRefunds.count} refundRecords, ${delLedger.count} ledgerEntries, ` +
+      `${delReferrals.count} referrals, ${delRefunds.count} refundRecords, ${delWithdrawals.count} withdrawals, ${delLedger.count} ledgerEntries, ` +
       `${delNotifications.count} notifications, ${delWebhooks.count} webhookEvents deleted.`
     );
   } catch (err: any) {

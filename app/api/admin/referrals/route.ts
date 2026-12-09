@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
 import { readStoreUsers, readStorePurchases } from "@/lib/dev-store-helpers";
+import { reconcilePendingReferrals } from "@/lib/services";
+import { LedgerType, Prisma } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
 import { z } from "zod";
 
 const adjustRewardSchema = z.object({
   userId: z.string().min(1),
-  amount: z.number().int(),
+  amount: z.number().int().refine((v) => v !== 0, "Adjustment amount cannot be zero"),
   reason: z.string().min(3),
 });
 
@@ -37,7 +40,12 @@ export async function GET() {
           : "Pending Enrollment",
         purchaseAmount: r.purchase ? Number(r.purchase.finalPrice) : 0,
         rewardAmount: Number(r.rewardAmount),
-        status: r.status === "REWARDED" ? "CREDITED" : "PENDING_PURCHASE",
+        status:
+          r.status === "REWARDED"
+            ? "CREDITED"
+            : r.status === "REVERSED"
+            ? "REVERSED"
+            : "PENDING_PURCHASE",
         date: r.createdAt.toISOString(),
       }));
 
@@ -108,8 +116,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
 
     const body = await req.json();
     const parsed = adjustRewardSchema.safeParse(body);
@@ -119,30 +127,116 @@ export async function POST(req: NextRequest) {
 
     const { userId, amount, reason } = parsed.data;
     const signedAmount = amount >= 0 ? Math.abs(amount) : -Math.abs(amount);
+    const cleanReason = reason.trim();
 
     try {
-      await prisma.earningsLedger.create({
-        data: {
-          userId,
-          amount: signedAmount,
-          type: amount >= 0 ? "CREDIT" : "DEBIT",
-          description: `ADMIN_ADJUSTMENT: ${reason}`,
-          referenceId: `ADMIN_${Date.now()}`,
+      const txResult = await prisma.$transaction(
+        async (tx) => {
+          const targetUser = await tx.user.findUnique({
+            where: { id: userId },
+            select: { id: true },
+          });
+          if (!targetUser) {
+            return { ok: false as const, status: 404, error: "Target user not found." };
+          }
+
+          await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
+
+          if (signedAmount < 0) {
+            const agg = await tx.earningsLedger.aggregate({
+              where: { userId },
+              _sum: { amount: true },
+            });
+            const currentBalance = Number(agg._sum.amount ?? 0);
+            if (currentBalance + signedAmount < 0) {
+              return {
+                ok: false as const,
+                status: 400,
+                error: `Negative adjustment of ₹${Math.abs(signedAmount)} exceeds user's available ledger balance (₹${Math.max(0, currentBalance)}).`,
+              };
+            }
+          }
+
+          const refId = `ADMIN_${Date.now()}_${userId.slice(-6)}`;
+          const entry = await tx.earningsLedger.create({
+            data: {
+              userId,
+              amount: new Decimal(signedAmount),
+              type: signedAmount >= 0 ? LedgerType.CREDIT : LedgerType.DEBIT,
+              description: `ADMIN_ADJUSTMENT: ${cleanReason}`,
+              referenceId: refId,
+            },
+          });
+
+          await tx.auditLog.create({
+            data: {
+              userId: session.user.id,
+              action: "ADMIN_LEDGER_ADJUSTMENT",
+              entityType: "EarningsLedger",
+              entityId: entry.id,
+              metadata: JSON.stringify({
+                targetUserId: userId,
+                amount: signedAmount,
+                type: entry.type,
+                reason: cleanReason,
+              }),
+            },
+          });
+
+          return { ok: true as const };
         },
-      });
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+      );
+
+      if (!txResult.ok) {
+        return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+      }
 
       return NextResponse.json({
         success: true,
         message: `Audited ledger adjustment of ₹${amount} recorded successfully.`,
       });
-    } catch {
-      return NextResponse.json({
-        success: true,
-        message: `Adjustment of ₹${amount} recorded (dev store cached).`,
-      });
+    } catch (dbErr) {
+      console.error("Failed to record referral adjustment:", dbErr);
+      return NextResponse.json(
+        { error: "Database unavailable to record ledger adjustment." },
+        { status: 503 }
+      );
     }
   } catch (error) {
     console.error("Referral adjustment error:", error);
     return NextResponse.json({ error: "Failed to record adjustment" }, { status: 500 });
+  }
+}
+
+export async function PATCH() {
+  try {
+    const { session, error } = await requireAdmin();
+    if (error) return error;
+
+    const result = await reconcilePendingReferrals();
+    await prisma.auditLog
+      .create({
+        data: {
+          userId: session?.user?.id,
+          action: "ADMIN_REFERRAL_RECONCILE",
+          entityType: "Referral",
+          entityId: "batch",
+          metadata: JSON.stringify(result),
+        },
+      })
+      .catch(() => {});
+
+    return NextResponse.json({
+      success: true,
+      ...result,
+      message: `Scanned ${result.scanned} paid referral candidate(s); reconciled ${result.reconciled} missing commission(s).`,
+    });
+  } catch (error) {
+    console.error("Referral reconciliation error:", error);
+    return NextResponse.json(
+      { error: "Failed to reconcile pending referrals" },
+      { status: 500 }
+    );
   }
 }

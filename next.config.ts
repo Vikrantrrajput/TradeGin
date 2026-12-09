@@ -39,12 +39,51 @@ const securityHeaders = [
   },
 ];
 
+const privateCacheHeaders = [
+  {
+    key: "Cache-Control",
+    value: "no-store, no-cache, must-revalidate, proxy-revalidate",
+  },
+  {
+    key: "Pragma",
+    value: "no-cache",
+  },
+];
+
 const nextConfig: NextConfig = {
   async headers() {
     return [
       {
         source: "/(.*)",
         headers: securityHeaders,
+      },
+      {
+        source: "/api/admin/:path*",
+        headers: privateCacheHeaders,
+      },
+      {
+        source: "/api/user/:path*",
+        headers: privateCacheHeaders,
+      },
+      {
+        source: "/api/withdrawals/:path*",
+        headers: privateCacheHeaders,
+      },
+      {
+        source: "/api/checkout/:path*",
+        headers: privateCacheHeaders,
+      },
+      {
+        source: "/api/auth/:path*",
+        headers: privateCacheHeaders,
+      },
+      {
+        source: "/admin/:path*",
+        headers: privateCacheHeaders,
+      },
+      {
+        source: "/dashboard/:path*",
+        headers: privateCacheHeaders,
       },
     ];
   },

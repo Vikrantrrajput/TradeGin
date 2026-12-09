@@ -8,19 +8,21 @@ export interface TickerItem {
   value: string;
   change: string;
   positive: boolean;
+  isLive?: boolean;
 }
 
 const DEFAULT_TICKER_ITEMS: TickerItem[] = [
-  { symbol: "NIFTY 50", value: "24,850.30", change: "+0.65%", positive: true },
-  { symbol: "BANK NIFTY", value: "52,430.15", change: "+0.82%", positive: true },
-  { symbol: "FINNIFTY", value: "23,610.80", change: "-0.15%", positive: false },
-  { symbol: "INDIA VIX", value: "13.25", change: "-2.40%", positive: false },
-  { symbol: "SENSEX", value: "81,224.75", change: "+0.58%", positive: true },
+  { symbol: "NIFTY 50", value: "24,850.30", change: "+0.65%", positive: true, isLive: false },
+  { symbol: "BANK NIFTY", value: "52,430.15", change: "+0.82%", positive: true, isLive: false },
+  { symbol: "FINNIFTY", value: "23,610.80", change: "-0.15%", positive: false, isLive: false },
+  { symbol: "INDIA VIX", value: "13.25", change: "-2.40%", positive: false, isLive: false },
+  { symbol: "SENSEX", value: "81,224.75", change: "+0.58%", positive: true, isLive: false },
 ];
 
 export function MarketPulseTicker() {
   const [items, setItems] = useState<TickerItem[]>(DEFAULT_TICKER_ITEMS);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isLive, setIsLive] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const fetchLiveMarket = async () => {
@@ -31,14 +33,21 @@ export function MarketPulseTicker() {
         const data = await res.json();
         if (Array.isArray(data.items) && data.items.length > 0) {
           setItems(data.items);
-          const time = new Date().toLocaleTimeString("en-IN", {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-          setLastUpdated(time);
+          const feedIsLive = Boolean(data.isLive);
+          setIsLive(feedIsLive);
+          if (feedIsLive) {
+            const time = new Date().toLocaleTimeString("en-IN", {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            setLastUpdated(time);
+          } else {
+            setLastUpdated(null);
+          }
         }
       }
     } catch (err) {
+      setIsLive(false);
       console.warn("Could not refresh live market pulse:", err);
     } finally {
       setIsUpdating(false);
@@ -55,14 +64,24 @@ export function MarketPulseTicker() {
   return (
     <div className="bg-slate-950 text-slate-300 py-2.5 px-4 border-b border-slate-800 text-xs overflow-x-auto whitespace-nowrap scrollbar-none select-none">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-6">
-        <div className="flex items-center gap-2 text-emerald-400 font-semibold tracking-wider shrink-0">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
+        <div className={`flex items-center gap-2 font-semibold tracking-wider shrink-0 ${isLive ? "text-emerald-400" : "text-slate-400"}`}>
+          {isLive ? (
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+          ) : (
+            <span className="inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+          )}
           <span>MARKET PULSE</span>
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-mono border border-emerald-500/20">
-            {lastUpdated ? `LIVE ${lastUpdated}` : "DAILY"}
+          <span
+            className={`text-[10px] px-1.5 py-0.5 rounded font-mono border ${
+              isLive
+                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                : "bg-slate-800 text-amber-300 border-slate-700"
+            }`}
+          >
+            {isLive && lastUpdated ? `LIVE ${lastUpdated}` : "REFERENCE"}
           </span>
         </div>
 

@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
-  Wallet,
   ArrowDownToLine,
   CheckCircle2,
   AlertCircle,
@@ -21,73 +20,128 @@ interface WithdrawalRecord {
 }
 
 export default function WithdrawalsPage() {
-  const [balance, setBalance] = useState(0); // Default withdrawable balance
+  const [balance, setBalance] = useState(0);
+  const [deficit, setDeficit] = useState(0);
+  const [pendingTotal, setPendingTotal] = useState(0);
+  const [completedTotal, setCompletedTotal] = useState(0);
   const [minThreshold, setMinThreshold] = useState(500);
+  const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(false);
 
   const [amount, setAmount] = useState<number | "">("");
   const [upiId, setUpiId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(true);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>([]);
 
+  const applyWithdrawalPayload = useCallback(
+    (data: {
+      balance?: number;
+      deficit?: number;
+      pendingTotal?: number;
+      completedTotal?: number;
+      withdrawalsEnabled?: boolean;
+      minWithdrawal?: number;
+      withdrawals?: Array<{
+        id: string;
+        requestedAt: string;
+        amount: number;
+        upiId: string;
+        status: string;
+        reference?: string | null;
+      }>;
+    }) => {
+      if (typeof data.balance === "number" && Number.isFinite(data.balance)) {
+        setBalance(data.balance);
+      }
+      if (typeof data.deficit === "number" && Number.isFinite(data.deficit)) {
+        setDeficit(data.deficit);
+      }
+      if (typeof data.pendingTotal === "number" && Number.isFinite(data.pendingTotal)) {
+        setPendingTotal(data.pendingTotal);
+      }
+      if (typeof data.completedTotal === "number" && Number.isFinite(data.completedTotal)) {
+        setCompletedTotal(data.completedTotal);
+      }
+      setWithdrawalsEnabled(data.withdrawalsEnabled === true);
+
+      if (typeof data.minWithdrawal === "number" && Number.isFinite(data.minWithdrawal)) {
+        setMinThreshold(data.minWithdrawal);
+      }
+
+      if (Array.isArray(data.withdrawals)) {
+        setWithdrawals(
+          data.withdrawals.map((w) => ({
+            id: w.id,
+            date: new Date(w.requestedAt).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            }),
+            amount: `₹${w.amount}`,
+            upiId: w.upiId,
+            status: w.status,
+            reference: w.reference || (w.status === "APPROVED" ? "Approved — Awaiting UTR" : "Pending Review"),
+          }))
+        );
+      }
+    },
+    []
+  );
+
+  const loadWithdrawalData = async () => {
+    try {
+      const res = await fetch("/api/withdrawals", { cache: "no-store" });
+      if (!res.ok) {
+        throw new Error("Failed to load withdrawal data.");
+      }
+      const data = await res.json();
+      applyWithdrawalPayload(data);
+    } catch (err) {
+      console.error("Failed to load withdrawal data:", err);
+      setError("Unable to load your withdrawal details. Please refresh the page.");
+    } finally {
+      setPageLoading(false);
+    }
+  };
 
   useEffect(() => {
-    async function loadWithdrawalData() {
-      try {
-        const res = await fetch("/api/withdrawals");
-
-        if (!res.ok) {
-          throw new Error("Failed to load withdrawal data.");
-        }
-
-        const data = await res.json();
-
-        if (typeof data.balance === "number" && Number.isFinite(data.balance)) {
-          setBalance(data.balance);
-        }
-
-        if (
-          typeof data.minWithdrawal === "number" &&
-          Number.isFinite(data.minWithdrawal)
-        ) {
-          setMinThreshold(data.minWithdrawal);
-        }
-
-        if (Array.isArray(data.withdrawals)) {
-          setWithdrawals(
-            data.withdrawals.map((w: any) => ({
-              id: w.id,
-              date: new Date(w.requestedAt).toLocaleDateString("en-IN", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              }),
-              amount: `₹${w.amount}`,
-              upiId: w.upiId,
-              status: w.status,
-              reference: w.reference || "Pending Review",
-            }))
-          );
-        }
-      } catch (err) {
+    let active = true;
+    fetch("/api/withdrawals", { cache: "no-store" })
+      .then((res) => {
+        if (!res.ok) throw new Error("Failed to load withdrawal data.");
+        return res.json();
+      })
+      .then((data) => {
+        if (active) applyWithdrawalPayload(data);
+      })
+      .catch((err) => {
+        if (!active) return;
         console.error("Failed to load withdrawal data:", err);
         setError("Unable to load your withdrawal details. Please refresh the page.");
-      }
-    }
-
-    loadWithdrawalData();
-  }, []);
-
+      })
+      .finally(() => {
+        if (active) setPageLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyWithdrawalPayload]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setSuccessMessage("");
 
+    if (!withdrawalsEnabled) {
+      setError("Withdrawals coming soon. Stay tuned!");
+      return;
+    }
+
     const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) {
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
       setError("Please specify a valid withdrawal amount.");
       return;
     }
@@ -99,15 +153,37 @@ export default function WithdrawalsPage() {
       setError(`Insufficient available balance. Your balance is ₹${balance}.`);
       return;
     }
-    if (!upiId.includes("@")) {
+    const cleanUpi = upiId.trim().toLowerCase();
+    if (!/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(cleanUpi)) {
       setError("Please enter a valid Indian UPI ID (e.g. yourname@okhdfcbank).");
       return;
     }
 
-    // Withdrawal submission is currently disabled while payout disbursement is being prepared.
-    setError("Withdrawals coming soon. Stay tuned!");
-    return;
+    try {
+      setLoading(true);
+      const res = await fetch("/api/withdrawals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: numAmount, upiId: cleanUpi }),
+      });
 
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to submit withdrawal request.");
+        return;
+      }
+
+      setSuccessMessage(
+        data.message || "Withdrawal request submitted for administrator review."
+      );
+      setAmount("");
+      setUpiId("");
+      await loadWithdrawalData();
+    } catch {
+      setError("Network error while submitting withdrawal request.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -133,15 +209,36 @@ export default function WithdrawalsPage() {
             </h2>
 
             {/* Informational Banner */}
-            <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-medium flex items-start gap-3">
-              <Clock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
-              <div>
-                <p className="font-bold text-amber-950">Withdrawals coming soon. Stay tuned!</p>
-                <p className="mt-1 text-amber-800 leading-relaxed">
-                  Your referral earnings continue to accumulate safely in your wallet.
-                </p>
+            {!withdrawalsEnabled ? (
+              <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-medium flex items-start gap-3">
+                <Clock className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
+                <div>
+                  <p className="font-bold text-amber-950">Withdrawals coming soon. Stay tuned!</p>
+                  <p className="mt-1 text-amber-800 leading-relaxed">
+                    Your referral earnings continue to accumulate safely in your wallet.
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="mb-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs sm:text-sm font-medium flex items-start gap-3">
+                <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5" />
+                <div>
+                  <p className="font-bold text-emerald-950">Manual UPI Payouts Active</p>
+                  <p className="mt-1 text-emerald-800 leading-relaxed">
+                    Submitted requests reserve funds immediately and are manually reviewed and settled by TradeGin administrators.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {deficit > 0 && (
+              <div className="mb-5 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>
+                  A referral reversal adjusted your net ledger by ₹{deficit}. New referral earnings will first offset this balance before new withdrawals open.
+                </span>
+              </div>
+            )}
 
             {error && (
               <div className="mb-5 p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2.5">
@@ -163,25 +260,28 @@ export default function WithdrawalsPage() {
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
                     Amount to Withdraw (in ₹)
                   </label>
-                  <div className="flex items-center gap-1.5 opacity-50">
+                  <div className={`flex items-center gap-1.5 ${withdrawalsEnabled ? "" : "opacity-50"}`}>
                     <button
                       type="button"
-                      disabled
-                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-400 rounded-md cursor-not-allowed"
+                      disabled={!withdrawalsEnabled || balance < 500}
+                      onClick={() => setAmount(500)}
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 disabled:hover:bg-slate-100 text-slate-700 disabled:text-slate-400 rounded-md disabled:cursor-not-allowed"
                     >
                       ₹500
                     </button>
                     <button
                       type="button"
-                      disabled
-                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-400 rounded-md cursor-not-allowed"
+                      disabled={!withdrawalsEnabled || balance < 1000}
+                      onClick={() => setAmount(1000)}
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 disabled:hover:bg-slate-100 text-slate-700 disabled:text-slate-400 rounded-md disabled:cursor-not-allowed"
                     >
                       ₹1000
                     </button>
                     <button
                       type="button"
-                      disabled
-                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-400 rounded-md cursor-not-allowed"
+                      disabled={!withdrawalsEnabled || balance <= 0}
+                      onClick={() => setAmount(balance)}
+                      className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 disabled:hover:bg-slate-100 text-slate-700 disabled:text-slate-400 rounded-md disabled:cursor-not-allowed"
                     >
                       Max (₹{balance})
                     </button>
@@ -193,10 +293,17 @@ export default function WithdrawalsPage() {
                   </span>
                   <input
                     type="number"
-                    disabled
+                    min={minThreshold}
+                    step="1"
+                    disabled={!withdrawalsEnabled || loading}
                     value={amount}
-                    placeholder={`Min. ₹${minThreshold} (Coming soon)`}
-                    className="w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 text-slate-400 font-bold cursor-not-allowed"
+                    onChange={(e) => setAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                    placeholder={withdrawalsEnabled ? `Min. ₹${minThreshold}` : `Min. ₹${minThreshold} (Coming soon)`}
+                    className={`w-full pl-8 pr-4 py-2.5 text-sm rounded-xl border border-slate-200 font-bold ${
+                      withdrawalsEnabled
+                        ? "bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        : "bg-slate-50 text-slate-400 cursor-not-allowed"
+                    }`}
                   />
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">
@@ -210,24 +317,42 @@ export default function WithdrawalsPage() {
                 </label>
                 <input
                   type="text"
-                  disabled
+                  disabled={!withdrawalsEnabled || loading}
                   value={upiId}
-                  placeholder="UPI withdrawals coming soon"
-                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder={withdrawalsEnabled ? "yourname@okhdfcbank" : "UPI withdrawals coming soon"}
+                  className={`w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 ${
+                    withdrawalsEnabled
+                      ? "bg-white text-slate-900 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      : "bg-slate-50 text-slate-400 cursor-not-allowed"
+                  }`}
                 />
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Payout requests will open once the disbursement system is active.
+                  {withdrawalsEnabled
+                    ? "Double-check your UPI handle carefully. Manual verification applies before payout."
+                    : "Payout requests will open once the disbursement system is active."}
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled
-                className="w-full py-3.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                <Clock className="w-4 h-4" />
-                <span>Withdrawals Coming Soon</span>
-              </button>
+              {withdrawalsEnabled ? (
+                <button
+                  type="submit"
+                  disabled={loading || pageLoading}
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>{loading ? "Submitting Request..." : "Request Manual UPI Payout"}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full py-3.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2"
+                >
+                  <Clock className="w-4 h-4" />
+                  <span>Withdrawals Coming Soon</span>
+                </button>
+              )}
             </form>
           </div>
 
@@ -249,6 +374,7 @@ export default function WithdrawalsPage() {
                       <th className="pb-3">Amount</th>
                       <th className="pb-3">Destination UPI</th>
                       <th className="pb-3">Status</th>
+                      <th className="pb-3">Reference / Note</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -259,13 +385,21 @@ export default function WithdrawalsPage() {
                         <td className="py-3.5 font-mono text-slate-600">{wd.upiId}</td>
                         <td className="py-3.5">
                           <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${wd.status === "COMPLETED"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-100"
-                              : "bg-amber-50 text-amber-700 border-amber-100"
-                              }`}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                              wd.status === "COMPLETED"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : wd.status === "APPROVED"
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                : wd.status === "REJECTED"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
+                            }`}
                           >
-                            {wd.status}
+                            {wd.status === "COMPLETED" ? "PAID" : wd.status}
                           </span>
+                        </td>
+                        <td className="py-3.5 font-mono text-[11px] text-slate-500">
+                          {wd.reference}
                         </td>
                       </tr>
                     ))}
@@ -288,16 +422,22 @@ export default function WithdrawalsPage() {
 
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
               <div className="flex items-center justify-between">
-                <span>Wallet Status:</span>
-                <span className="font-bold text-amber-600">Accumulating Safely</span>
+                <span>Pending / In-Review:</span>
+                <span className="font-bold text-amber-600">₹{pendingTotal}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Completed Paid Out:</span>
+                <span className="font-bold text-emerald-600">₹{completedTotal}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Minimum Payout:</span>
                 <span className="font-bold text-slate-900">₹{minThreshold}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Disbursement:</span>
-                <span className="font-bold text-emerald-600">Coming Soon</span>
+                <span>Disbursement Mode:</span>
+                <span className={`font-bold ${withdrawalsEnabled ? "text-emerald-600" : "text-amber-600"}`}>
+                  {withdrawalsEnabled ? "Manual Admin UPI" : "Coming Soon"}
+                </span>
               </div>
             </div>
           </div>

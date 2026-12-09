@@ -117,6 +117,23 @@ export async function GET() {
         } catch {}
 
         if (dbCs) {
+          const lessonIds = dbCs.lessons?.map((l: { id: string }) => l.id) || [];
+          const totalLessons = lessonIds.length;
+          let completedLessons = 0;
+          if (totalLessons > 0) {
+            try {
+              completedLessons = await prisma.lessonProgress.count({
+                where: {
+                  userId,
+                  lessonId: { in: lessonIds },
+                  completed: true,
+                },
+              });
+            } catch {}
+          }
+          const progressPercentage =
+            totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0;
+
           coursesMap.set(dbCs.id, {
             id: dbCs.id,
             title: dbCs.title,
@@ -129,9 +146,9 @@ export async function GET() {
                   year: "numeric",
                 })
               : "Active Enrollment",
-            completedLessons: 0,
-            totalLessons: dbCs.lessons?.length || 12,
-            progressPercentage: 0,
+            completedLessons,
+            totalLessons,
+            progressPercentage,
             thumbnail: dbCs.thumbnail || null,
           });
         } else if (process.env.NODE_ENV !== "production") {

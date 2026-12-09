@@ -52,37 +52,40 @@ export async function GET(req: NextRequest) {
       console.warn("Prisma public courses query skipped:", dbError);
     }
 
-    // Merge dev-store courses if in dev mode or fallback
-    const devCourses = getDevCourses()
-      .filter((c: any) => c.active !== false && (!slug || c.slug === slug || c.id === slug))
-      .map((c: any) => ({
-        id: c.id,
-        title: c.title,
-        slug: c.slug,
-        shortDescription: c.shortDescription || "",
-        description: c.description || c.shortDescription || "",
-        price: Number(c.price),
-        thumbnail: c.thumbnail || null,
-        featured: c.featured || false,
-        active: true,
-        category: {
-          id: slugify(c.category || "Technical Analysis"),
-          name: c.category || "Technical Analysis",
-          slug: slugify(c.category || "Technical Analysis"),
-        },
-        studentsCount: 0,
-        lessonsCount: c.lessonsCount || (c.lessons?.length || 12),
-        duration: c.duration || "8.0 hrs",
-        lessons: (c.lessons || []).map((l: any, idx: number) => ({
-          id: l.id || `ls-${idx + 1}`,
-          title: l.title || `Lesson ${idx + 1}`,
-          duration: l.duration || "15 mins",
-          lessonOrder: l.lessonOrder || idx + 1,
-          isFree: l.isFree ?? (idx === 0),
-          // EXCLUDED: videoUrl, content
-        })),
-        createdAt: c.createdAt || new Date().toISOString(),
-      }));
+    // Merge dev-store courses STRICTLY in non-production
+    const devCourses =
+      process.env.NODE_ENV !== "production"
+        ? getDevCourses()
+            .filter((c: any) => c.active !== false && (!slug || c.slug === slug || c.id === slug))
+            .map((c: any) => ({
+              id: c.id,
+              title: c.title,
+              slug: c.slug,
+              shortDescription: c.shortDescription || "",
+              description: c.description || c.shortDescription || "",
+              price: Number(c.price),
+              thumbnail: c.thumbnail || null,
+              featured: c.featured || false,
+              active: true,
+              category: {
+                id: slugify(c.category || "Technical Analysis"),
+                name: c.category || "Technical Analysis",
+                slug: slugify(c.category || "Technical Analysis"),
+              },
+              studentsCount: 0,
+              lessonsCount: c.lessonsCount || (c.lessons?.length || 12),
+              duration: c.duration || "8.0 hrs",
+              lessons: (c.lessons || []).map((l: any, idx: number) => ({
+                id: l.id || `ls-${idx + 1}`,
+                title: l.title || `Lesson ${idx + 1}`,
+                duration: l.duration || "15 mins",
+                lessonOrder: l.lessonOrder || idx + 1,
+                isFree: l.isFree ?? (idx === 0),
+                // EXCLUDED: videoUrl, content
+              })),
+              createdAt: c.createdAt || new Date().toISOString(),
+            }))
+        : [];
 
     const combined = dbCourses.map((c: any) => ({
       id: c.id,

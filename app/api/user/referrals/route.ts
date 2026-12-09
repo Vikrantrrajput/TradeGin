@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const userId = session.user.id;
 
     try {
-      const [referrals, ledgerEntries, availableBalance, creditAgg] = await Promise.all([
+      const [referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg] = await Promise.all([
         prisma.referral.findMany({
           where: { referrerId: userId },
           include: {
@@ -33,9 +33,17 @@ export async function GET(req: NextRequest) {
           where: { userId, type: "CREDIT" },
           _sum: { amount: true },
         }),
+        prisma.earningsLedger.aggregate({
+          where: { userId, type: "CREDIT_REVERSAL" },
+          _sum: { amount: true },
+        }),
       ]);
 
-      const totalEarned = Number(creditAgg._sum.amount ?? 0);
+      const grossEarned = Number(creditAgg._sum.amount ?? 0);
+      const reversedTotal = Math.abs(Number(reversalAgg._sum.amount ?? 0));
+      const totalEarned = Math.max(0, Number((grossEarned - reversedTotal).toFixed(2)));
+      const availableBalance = Math.max(0, Number(rawAvailableBalance.toFixed(2)));
+      const deficit = rawAvailableBalance < 0 ? Number(Math.abs(rawAvailableBalance).toFixed(2)) : 0;
       const converted = referrals.filter((r) => r.status === "REWARDED").length;
       const pending = referrals.filter((r) => r.status === "PENDING").length;
 
@@ -71,6 +79,7 @@ export async function GET(req: NextRequest) {
         stats: {
           totalEarned,
           availableBalance,
+          deficit,
           converted,
           pending,
           total: referrals.length,

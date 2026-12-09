@@ -43,14 +43,17 @@ export async function POST(req: NextRequest) {
 
     const { name, email, password, referralCode } = parsed.data;
     const normalizedEmail = email.toLowerCase().trim();
+    const isProduction = process.env.NODE_ENV === "production";
 
-    // Check dev store for existing user
-    const devExisting = getDevUserByEmail(normalizedEmail);
-    if (devExisting) {
-      return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 409 }
-      );
+    // Check dev store for existing user ONLY in non-production
+    if (!isProduction) {
+      const devExisting = getDevUserByEmail(normalizedEmail);
+      if (devExisting) {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
     }
 
     // Try PostgreSQL via Prisma
@@ -100,12 +103,13 @@ export async function POST(req: NextRequest) {
       // Hash password
       const passwordHash = await bcrypt.hash(password, 12);
 
-      // Create user
+      // Create user (role is strictly USER — never read from client payload)
       const newUser = await prisma.user.create({
         data: {
           name,
           email: normalizedEmail,
           passwordHash,
+          role: "USER",
           referralCode: userReferralCode,
           referredById: referrerId,
         },
@@ -139,12 +143,18 @@ export async function POST(req: NextRequest) {
         },
         { status: 201 }
       );
-    } catch (dbError) {
+    } catch (dbError: any) {
+      if (dbError?.code === "P2002") {
+        return NextResponse.json(
+          { error: "An account with this email already exists" },
+          { status: 409 }
+        );
+      }
       console.warn(
-        "PostgreSQL database unavailable or unreachable. Falling back to local development store for registration:",
+        "PostgreSQL database unavailable or unreachable during registration:",
         dbError instanceof Error ? dbError.message : dbError
       );
-      if (process.env.NODE_ENV === "production") {
+      if (isProduction) {
         return NextResponse.json(
           { error: "Database service unavailable. Please try again later." },
           { status: 503 }

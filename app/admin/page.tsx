@@ -1,15 +1,14 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
 import {
   ShoppingBag,
   Users,
   Wallet,
   ArrowDownToLine,
   ArrowUpRight,
-  TrendingUp,
   BookOpen,
   GraduationCap,
-  Tag,
-  AlertCircle,
   FolderTree,
 } from "lucide-react";
 import { prisma } from "@/lib/db";
@@ -18,16 +17,33 @@ import { getDevPurchases, getDevCourses, getDevEbooks } from "@/lib/dev-store";
 export const dynamic = "force-dynamic";
 
 export default async function AdminOverviewPage() {
+  const session = await auth();
+  if (!session?.user?.id) {
+    redirect("/login?callbackUrl=/admin");
+  }
+  if (session.user.role !== "ADMIN") {
+    redirect("/dashboard");
+  }
+
   let totalSales = 0;
   let registeredTraders = 0;
   let referralRewardsPaid = 0;
   let pendingWithdrawalsCount = 0;
-  let recentOrders: any[] = [];
+  let recentOrders: Array<{
+    id: string;
+    customer: string;
+    email: string;
+    product: string;
+    type: string;
+    amount: string;
+    date: string;
+    status: string;
+  }> = [];
   let ebooksCount = 0;
   let coursesCount = 0;
 
   try {
-    const [salesAgg, userCount, rewardsAgg, pendingCount, orders, ebCount, csCount] = await Promise.all([
+    const [salesAgg, userCount, rewardsAgg, reversalsAgg, pendingCount, orders, ebCount, csCount] = await Promise.all([
       prisma.purchase.aggregate({
         where: { paymentStatus: "PAID" },
         _sum: { finalPrice: true },
@@ -35,6 +51,10 @@ export default async function AdminOverviewPage() {
       prisma.user.count({ where: { role: "USER" } }),
       prisma.earningsLedger.aggregate({
         where: { type: "CREDIT" },
+        _sum: { amount: true },
+      }),
+      prisma.earningsLedger.aggregate({
+        where: { type: "CREDIT_REVERSAL" },
         _sum: { amount: true },
       }),
       prisma.withdrawal.count({ where: { status: "PENDING" } }),
@@ -49,7 +69,10 @@ export default async function AdminOverviewPage() {
 
     totalSales = Number(salesAgg._sum.finalPrice || 0);
     registeredTraders = userCount;
-    referralRewardsPaid = Number(rewardsAgg._sum.amount || 0);
+    referralRewardsPaid = Math.max(
+      0,
+      Number(rewardsAgg._sum.amount || 0) - Math.abs(Number(reversalsAgg._sum.amount || 0))
+    );
     pendingWithdrawalsCount = pendingCount;
     ebooksCount = ebCount;
     coursesCount = csCount;
@@ -71,23 +94,27 @@ export default async function AdminOverviewPage() {
       status: o.paymentStatus,
     }));
   } catch (err) {
-    console.warn("Prisma overview query fallback to dev store:", err);
-    const devPurchases = getDevPurchases();
-    const paidPurchases = devPurchases.filter((p) => p.paymentStatus === "PAID");
-    totalSales = paidPurchases.reduce((sum, p) => sum + p.finalPrice, 0);
-    ebooksCount = getDevEbooks().length;
-    coursesCount = getDevCourses().length;
+    if (process.env.NODE_ENV !== "production") {
+      console.warn("Prisma overview query fallback to dev store:", err);
+      const devPurchases = getDevPurchases();
+      const paidPurchases = devPurchases.filter((p) => p.paymentStatus === "PAID");
+      totalSales = paidPurchases.reduce((sum, p) => sum + p.finalPrice, 0);
+      ebooksCount = getDevEbooks().length;
+      coursesCount = getDevCourses().length;
 
-    recentOrders = devPurchases.slice(0, 5).map((p) => ({
-      id: p.id,
-      customer: "Trader",
-      email: "trader@example.com",
-      product: p.productTitle || `${p.productType} (#${p.productId})`,
-      type: p.productType,
-      amount: `₹${p.finalPrice.toLocaleString("en-IN")}`,
-      date: new Date(p.createdAt).toLocaleDateString("en-IN"),
-      status: p.paymentStatus,
-    }));
+      recentOrders = devPurchases.slice(0, 5).map((p) => ({
+        id: p.id,
+        customer: "Trader",
+        email: "trader@example.com",
+        product: p.productTitle || `${p.productType} (#${p.productId})`,
+        type: p.productType,
+        amount: `₹${p.finalPrice.toLocaleString("en-IN")}`,
+        date: new Date(p.createdAt).toLocaleDateString("en-IN"),
+        status: p.paymentStatus,
+      }));
+    } else {
+      console.error("Admin overview Prisma query failed:", err);
+    }
   }
 
   const stats = [

@@ -44,9 +44,18 @@ export const createCheckoutSchema = z.object({
 
 // Withdrawal
 export const withdrawalSchema = z.object({
-  amount: z.number().positive("Amount must be positive"),
+  amount: z
+    .number()
+    .finite("Amount must be a valid number")
+    .positive("Amount must be positive")
+    .max(100000, "Maximum single withdrawal request is ₹1,00,000")
+    .refine((val) => Math.round(val * 100) === val * 100, {
+      message: "Amount supports at most 2 decimal places",
+    }),
   upiId: z
     .string()
+    .trim()
+    .toLowerCase()
     .regex(
       /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/,
       "Invalid UPI ID format (e.g., name@okhdfcbank)"

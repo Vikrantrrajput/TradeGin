@@ -43,10 +43,6 @@ export async function GET() {
       orderBy: [{ active: "desc" }, { name: "asc" }],
     });
 
-    const devCats = getDevCategories();
-    const devEbooks = getDevEbooks();
-    const devCourses = getDevCourses();
-
     const formatted = dbCategories.map((c) => ({
       id: c.id,
       name: c.name,
@@ -62,6 +58,10 @@ export async function GET() {
 
     return NextResponse.json({ success: true, categories: formatted });
   } catch (dbError) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("Prisma category fetch failed:", dbError);
+      return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
+    }
     console.warn("Prisma category fetch failed, falling back to dev store:", dbError);
     const devCats = getDevCategories();
     const devEbooks = getDevEbooks();
@@ -101,15 +101,18 @@ export async function POST(req: NextRequest) {
     const { name, description, type, active, referralAmount } = parsed.data;
     let slug = slugify(name);
 
-    // Save in dev-store as local backup
-    const devCat = createDevCategory({
-      name,
-      slug,
-      description: description || null,
-      type: type || null,
-      active: active ?? true,
-      referralAmount: referralAmount ?? null,
-    });
+    // Save in dev-store ONLY in non-production
+    const devCat =
+      process.env.NODE_ENV !== "production"
+        ? createDevCategory({
+            name,
+            slug,
+            description: description || null,
+            type: type || null,
+            active: active ?? true,
+            referralAmount: referralAmount ?? null,
+          })
+        : null;
 
     try {
       let attempts = 0;
@@ -146,6 +149,10 @@ export async function POST(req: NextRequest) {
         },
       });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production" || !devCat) {
+        console.error("Prisma DB create category failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to create category" }, { status: 503 });
+      }
       console.warn("Prisma DB create category failed, returning dev-store category:", dbError);
       return NextResponse.json({
         success: true,
@@ -184,14 +191,16 @@ export async function PATCH(req: NextRequest) {
 
     const { id, name, description, type, active, referralAmount } = parsed.data;
 
-    // Update in dev-store
-    updateDevCategory(id, {
-      ...(name ? { name } : {}),
-      ...(description !== undefined ? { description } : {}),
-      ...(type !== undefined ? { type } : {}),
-      ...(active !== undefined ? { active } : {}),
-      ...(referralAmount !== undefined ? { referralAmount } : {}),
-    });
+    // Update in dev-store ONLY in non-production
+    if (process.env.NODE_ENV !== "production") {
+      updateDevCategory(id, {
+        ...(name ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(type !== undefined ? { type } : {}),
+        ...(active !== undefined ? { active } : {}),
+        ...(referralAmount !== undefined ? { referralAmount } : {}),
+      });
+    }
 
     try {
       const updated = await prisma.category.update({
@@ -218,6 +227,10 @@ export async function PATCH(req: NextRequest) {
         },
       });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma DB update category failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to update category" }, { status: 503 });
+      }
       console.warn("Prisma DB update category failed, returning dev-store updated:", dbError);
       return NextResponse.json({
         success: true,
@@ -241,8 +254,10 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Missing category ID" }, { status: 400 });
     }
 
-    // Delete in dev-store
-    deleteDevCategory(id);
+    // Delete in dev-store ONLY in non-production
+    if (process.env.NODE_ENV !== "production") {
+      deleteDevCategory(id);
+    }
 
     try {
       // Check if products exist in category
@@ -267,6 +282,10 @@ export async function DELETE(req: NextRequest) {
       await prisma.category.delete({ where: { id } });
       return NextResponse.json({ success: true, message: "Category deleted successfully" });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma DB delete category failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to delete category" }, { status: 503 });
+      }
       console.warn("Prisma DB delete category fallback:", dbError);
       return NextResponse.json({ success: true, message: "Category deleted successfully" });
     }

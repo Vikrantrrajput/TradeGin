@@ -37,6 +37,10 @@ export async function GET() {
     });
     return NextResponse.json({ success: true, courses: dbCourses });
   } catch (error) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("Prisma courses query failed:", error);
+      return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
+    }
     console.warn("Prisma courses query skipped, loading from dev store:", error);
     const devCourses = getDevCourses().map((devCs) => ({
       id: devCs.id,
@@ -88,23 +92,26 @@ export async function POST(req: NextRequest) {
     let slug = slugify(title);
     const effectiveLessonsCount = lessons.length > 0 ? lessons.length : lessonsCount;
 
-    // Save in dev store to ensure it's always available
-    const devCourse = createDevCourse({
-      title,
-      slug,
-      shortDescription,
-      description,
-      price,
-      category: category || "Technical Analysis",
-      thumbnail: thumbnail || null,
-      previewVideoUrl: previewVideoUrl || null,
-      resourcesPdfUrl: resourcesPdfUrl || null,
-      featured: featured ?? false,
-      active: true,
-      lessonsCount: effectiveLessonsCount,
-      duration,
-      lessons,
-    });
+    // Save in dev store ONLY in non-production
+    const devCourse =
+      process.env.NODE_ENV !== "production"
+        ? createDevCourse({
+            title,
+            slug,
+            shortDescription,
+            description,
+            price,
+            category: category || "Technical Analysis",
+            thumbnail: thumbnail || null,
+            previewVideoUrl: previewVideoUrl || null,
+            resourcesPdfUrl: resourcesPdfUrl || null,
+            featured: featured ?? false,
+            active: true,
+            lessonsCount: effectiveLessonsCount,
+            duration,
+            lessons,
+          })
+        : null;
 
     try {
       let attempts = 0;
@@ -148,7 +155,7 @@ export async function POST(req: NextRequest) {
           lessons: lessons.length > 0 ? {
             create: lessons.map((ls, idx) => ({
               title: ls.title,
-              videoUrl: ls.videoUrl || previewVideoUrl || "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+              videoUrl: ls.videoUrl || previewVideoUrl || null,
               duration: ls.duration || "15:00",
               isFree: ls.isFree ?? (idx === 0),
               lessonOrder: idx + 1,
@@ -176,6 +183,10 @@ export async function POST(req: NextRequest) {
         },
       });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production" || !devCourse) {
+        console.error("Prisma DB create course failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to create course" }, { status: 503 });
+      }
       console.warn("Prisma DB create course failed, returning dev store response:", dbError);
       return NextResponse.json({
         success: true,
@@ -227,21 +238,23 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Course ID is required" }, { status: 400 });
     }
 
-    // Update in dev-store
-    updateDevCourse(id, {
-      ...(title ? { title } : {}),
-      ...(shortDescription ? { shortDescription } : {}),
-      ...(description ? { description } : {}),
-      ...(price !== undefined ? { price: Number(price) } : {}),
-      ...(category ? { category } : {}),
-      ...(thumbnail !== undefined ? { thumbnail } : {}),
-      ...(previewVideoUrl !== undefined ? { previewVideoUrl } : {}),
-      ...(resourcesPdfUrl !== undefined ? { resourcesPdfUrl } : {}),
-      ...(featured !== undefined ? { featured } : {}),
-      ...(active !== undefined ? { active } : {}),
-      ...(duration ? { duration } : {}),
-      ...(lessons ? { lessons, lessonsCount: lessons.length } : {}),
-    });
+    // Update in dev-store ONLY in non-production
+    if (process.env.NODE_ENV !== "production") {
+      updateDevCourse(id, {
+        ...(title ? { title } : {}),
+        ...(shortDescription ? { shortDescription } : {}),
+        ...(description ? { description } : {}),
+        ...(price !== undefined ? { price: Number(price) } : {}),
+        ...(category ? { category } : {}),
+        ...(thumbnail !== undefined ? { thumbnail } : {}),
+        ...(previewVideoUrl !== undefined ? { previewVideoUrl } : {}),
+        ...(resourcesPdfUrl !== undefined ? { resourcesPdfUrl } : {}),
+        ...(featured !== undefined ? { featured } : {}),
+        ...(active !== undefined ? { active } : {}),
+        ...(duration ? { duration } : {}),
+        ...(lessons ? { lessons, lessonsCount: lessons.length } : {}),
+      });
+    }
 
     try {
       let categoryId: string | undefined = undefined;
@@ -275,7 +288,7 @@ export async function PATCH(req: NextRequest) {
                   deleteMany: {},
                   create: lessons.map((ls: any, idx: number) => ({
                     title: ls.title,
-                    videoUrl: ls.videoUrl || previewVideoUrl || "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+                    videoUrl: ls.videoUrl || previewVideoUrl || null,
                     duration: ls.duration || "15:00",
                     isFree: ls.isFree ?? (idx === 0),
                     lessonOrder: idx + 1,
@@ -289,6 +302,10 @@ export async function PATCH(req: NextRequest) {
 
       return NextResponse.json({ success: true, course: updated });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma DB update course failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to update course" }, { status: 503 });
+      }
       console.warn("Prisma DB update course fallback:", dbError);
       return NextResponse.json({ success: true, message: "Course updated successfully" });
     }
@@ -309,7 +326,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Missing Course ID" }, { status: 400 });
     }
 
-    deleteDevCourse(id);
+    if (process.env.NODE_ENV !== "production") {
+      deleteDevCourse(id);
+    }
 
     try {
       // Check if purchases exist
@@ -333,6 +352,10 @@ export async function DELETE(req: NextRequest) {
       await prisma.course.delete({ where: { id } });
       return NextResponse.json({ success: true, message: "Course deleted successfully" });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma DB delete course failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to delete course" }, { status: 503 });
+      }
       console.warn("Prisma DB delete course fallback:", dbError);
       return NextResponse.json({ success: true, message: "Course deleted successfully" });
     }

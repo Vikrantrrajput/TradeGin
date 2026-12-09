@@ -36,6 +36,10 @@ export async function GET() {
     });
     return NextResponse.json({ success: true, ebooks: dbEbooks });
   } catch (error) {
+    if (process.env.NODE_ENV === "production") {
+      console.error("Prisma ebooks query failed:", error);
+      return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
+    }
     console.warn("Prisma ebooks query skipped, loading from dev store:", error);
     const devEbooks = getDevEbooks().map((devEb) => ({
       id: devEb.id,
@@ -86,24 +90,28 @@ export async function POST(req: NextRequest) {
     let slug = slugify(title);
     const pdfSource = pdfUrl || fileKey || null;
 
-    // Save in dev store to ensure it's always available
-    const devEbook = createDevEbook({
-      title,
-      slug,
-      shortDescription,
-      description,
-      price,
-      category: category || "Price Action",
-      coverImage: coverImage || null,
-      pdfUrl: pdfSource,
-      pages: pages || 120,
-      featured: featured ?? false,
-      active: true,
-      whatYouWillLearn: whatYouWillLearn && whatYouWillLearn.length > 0
-        ? whatYouWillLearn
-        : ["Chart analysis and setup identification", "Risk management & stop-loss rules"],
-      chapters: chapters || [],
-    });
+    // Save in dev store ONLY in non-production
+    const devEbook =
+      process.env.NODE_ENV !== "production"
+        ? createDevEbook({
+            title,
+            slug,
+            shortDescription,
+            description,
+            price,
+            category: category || "Price Action",
+            coverImage: coverImage || null,
+            pdfUrl: pdfSource,
+            pages: pages || 120,
+            featured: featured ?? false,
+            active: true,
+            whatYouWillLearn:
+              whatYouWillLearn && whatYouWillLearn.length > 0
+                ? whatYouWillLearn
+                : ["Chart analysis and setup identification", "Risk management & stop-loss rules"],
+            chapters: chapters || [],
+          })
+        : null;
 
     try {
       let attempts = 0;
@@ -174,6 +182,10 @@ export async function POST(req: NextRequest) {
         },
       });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production" || !devEbook) {
+        console.error("Prisma DB create eBook failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to create eBook" }, { status: 503 });
+      }
       console.warn("Prisma DB create failed, returning dev store eBook response:", dbError);
       return NextResponse.json({
         success: true,
@@ -224,23 +236,26 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "eBook ID is required" }, { status: 400 });
     }
 
-    const pdfSource = pdfUrl || fileKey || null;
+    const hasPdfSourceUpdate = pdfUrl !== undefined || fileKey !== undefined;
+    const pdfSource = hasPdfSourceUpdate ? (pdfUrl || fileKey || null) : undefined;
 
-    // Update dev-store
-    updateDevEbook(id, {
-      ...(title ? { title } : {}),
-      ...(shortDescription ? { shortDescription } : {}),
-      ...(description ? { description } : {}),
-      ...(price !== undefined ? { price: Number(price) } : {}),
-      ...(category ? { category } : {}),
-      ...(coverImage !== undefined ? { coverImage } : {}),
-      ...(pdfSource !== undefined ? { pdfUrl: pdfSource } : {}),
-      ...(pages !== undefined ? { pages: Number(pages) } : {}),
-      ...(featured !== undefined ? { featured } : {}),
-      ...(active !== undefined ? { active } : {}),
-      ...(whatYouWillLearn ? { whatYouWillLearn } : {}),
-      ...(chapters ? { chapters } : {}),
-    });
+    // Update dev-store ONLY in non-production
+    if (process.env.NODE_ENV !== "production") {
+      updateDevEbook(id, {
+        ...(title ? { title } : {}),
+        ...(shortDescription ? { shortDescription } : {}),
+        ...(description ? { description } : {}),
+        ...(price !== undefined ? { price: Number(price) } : {}),
+        ...(category ? { category } : {}),
+        ...(coverImage !== undefined ? { coverImage } : {}),
+        ...(pdfSource !== undefined ? { pdfUrl: pdfSource } : {}),
+        ...(pages !== undefined ? { pages: Number(pages) } : {}),
+        ...(featured !== undefined ? { featured } : {}),
+        ...(active !== undefined ? { active } : {}),
+        ...(whatYouWillLearn ? { whatYouWillLearn } : {}),
+        ...(chapters ? { chapters } : {}),
+      });
+    }
 
     try {
       let categoryId: string | undefined = undefined;
@@ -287,6 +302,10 @@ export async function PATCH(req: NextRequest) {
 
       return NextResponse.json({ success: true, ebook: updated });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma DB update ebook failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to update eBook" }, { status: 503 });
+      }
       console.warn("Prisma DB update ebook fallback:", dbError);
       return NextResponse.json({ success: true, message: "eBook updated successfully" });
     }
@@ -307,7 +326,9 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Missing eBook ID" }, { status: 400 });
     }
 
-    deleteDevEbook(id);
+    if (process.env.NODE_ENV !== "production") {
+      deleteDevEbook(id);
+    }
 
     try {
       const purchasesCount = await prisma.purchase.count({
@@ -329,6 +350,10 @@ export async function DELETE(req: NextRequest) {
       await prisma.ebook.delete({ where: { id } });
       return NextResponse.json({ success: true, message: "eBook deleted successfully" });
     } catch (dbError) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Prisma DB delete ebook failed:", dbError);
+        return NextResponse.json({ error: "Database unavailable to delete eBook" }, { status: 503 });
+      }
       console.warn("Prisma DB delete ebook fallback:", dbError);
       return NextResponse.json({ success: true, message: "eBook deleted successfully" });
     }

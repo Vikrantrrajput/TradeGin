@@ -1,7 +1,10 @@
 import { MetadataRoute } from "next";
+import { prisma } from "@/lib/db";
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://tradegin.com";
+export const dynamic = "force-dynamic";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://tradegin.netlify.app";
 
   const staticRoutes: MetadataRoute.Sitemap = [
     "",
@@ -9,6 +12,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/courses",
     "/strategies",
     "/blog",
+    "/categories",
     "/about",
     "/contact",
     "/faq",
@@ -22,55 +26,56 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: route === "" ? 1.0 : 0.8,
   }));
 
-  const categories: MetadataRoute.Sitemap = [
-    "technical-analysis",
-    "price-action",
-    "options-trading",
-    "psychology",
-    "order-flow",
-    "strategies",
-  ].map((slug) => ({
-    url: `${baseUrl}/categories/${slug}`,
-    lastModified: new Date(),
-    changeFrequency: "weekly" as const,
-    priority: 0.8,
-  }));
+  try {
+    const [categories, ebooks, courses, articles] = await Promise.all([
+      prisma.category.findMany({
+        where: { active: true },
+        select: { slug: true, updatedAt: true },
+      }),
+      prisma.ebook.findMany({
+        where: { active: true },
+        select: { slug: true, updatedAt: true },
+      }),
+      prisma.course.findMany({
+        where: { active: true },
+        select: { slug: true, updatedAt: true },
+      }),
+      prisma.article.findMany({
+        where: { active: true },
+        select: { slug: true, updatedAt: true },
+      }),
+    ]);
 
-  const ebooks: MetadataRoute.Sitemap = [
-    "mastering-price-action-trading",
-    "options-greeks-strategies",
-    "risk-management-mindset",
-    "technical-indicators-decoded",
-  ].map((slug) => ({
-    url: `${baseUrl}/ebooks/${slug}`,
-    lastModified: new Date(),
-    changeFrequency: "weekly" as const,
-    priority: 0.9,
-  }));
+    const categoryRoutes: MetadataRoute.Sitemap = categories.map((c) => ({
+      url: `${baseUrl}/categories/${c.slug}`,
+      lastModified: c.updatedAt,
+      changeFrequency: "weekly",
+      priority: 0.7,
+    }));
 
-  const courses: MetadataRoute.Sitemap = [
-    "complete-stock-market-masterclass",
-    "bank-nifty-options-playbook",
-    "institutional-order-flow",
-    "intraday-momentum-blueprint",
-  ].map((slug) => ({
-    url: `${baseUrl}/courses/${slug}`,
-    lastModified: new Date(),
-    changeFrequency: "weekly" as const,
-    priority: 0.9,
-  }));
+    const ebookRoutes: MetadataRoute.Sitemap = ebooks.map((b) => ({
+      url: `${baseUrl}/ebooks/${b.slug}`,
+      lastModified: b.updatedAt,
+      changeFrequency: "weekly",
+      priority: 0.9,
+    }));
 
-  const blogPosts: MetadataRoute.Sitemap = [
-    "5-price-action-patterns-index-traders",
-    "option-greeks-demystified-implied-volatility",
-    "the-one-percent-risk-rule-position-sizing",
-    "order-flow-delta-divergence-explained",
-  ].map((slug) => ({
-    url: `${baseUrl}/blog/${slug}`,
-    lastModified: new Date(),
-    changeFrequency: "monthly" as const,
-    priority: 0.7,
-  }));
+    const courseRoutes: MetadataRoute.Sitemap = courses.map((c) => ({
+      url: `${baseUrl}/courses/${c.slug}`,
+      lastModified: c.updatedAt,
+      changeFrequency: "weekly",
+      priority: 0.9,
+    }));
 
-  return [...staticRoutes, ...categories, ...ebooks, ...courses, ...blogPosts];
+    const articleRoutes: MetadataRoute.Sitemap = articles.map((a) => ({
+      url: `${baseUrl}/blog/${a.slug}`,
+      lastModified: a.updatedAt,
+      changeFrequency: "monthly",
+      priority: 0.7,
+    }));
+
+    return [...staticRoutes, ...categoryRoutes, ...ebookRoutes, ...courseRoutes, ...articleRoutes];
+  } catch {
+    return staticRoutes;
+  }
 }

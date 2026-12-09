@@ -50,38 +50,41 @@ export async function GET(req: NextRequest) {
       console.warn("Prisma public ebooks query skipped:", dbError);
     }
 
-    // Merge dev-store eBooks if in dev mode or fallback
-    const devEbooks = getDevEbooks()
-      .filter((eb: any) => eb.active !== false && (!slug || eb.slug === slug || eb.id === slug))
-      .map((eb: any) => ({
-        id: eb.id,
-        title: eb.title,
-        slug: eb.slug,
-        shortDescription: eb.shortDescription || "",
-        description: eb.description || eb.shortDescription || "",
-        price: Number(eb.price),
-        category: {
-          id: slugify(eb.category || "Price Action"),
-          name: eb.category || "Price Action",
-          slug: slugify(eb.category || "Price Action"),
-        },
-        coverImage: eb.coverImage || null,
-        // EXCLUDED: pdfUrl, fileKey
-        pages: eb.pages || 120,
-        featured: eb.featured || false,
-        active: true,
-        whatYouWillLearn: eb.whatYouWillLearn || [
-          "Chart analysis and setup identification",
-          "Risk management & stop-loss rules",
-        ],
-        chapters: (eb.chapters || []).map((ch: any, idx: number) => ({
-          id: ch.id || `ch-${idx + 1}`,
-          title: ch.title || `Chapter ${idx + 1}`,
-          order: ch.order || idx + 1,
-          // EXCLUDED: content
-        })),
-        createdAt: eb.createdAt || new Date().toISOString(),
-      }));
+    // Merge dev-store eBooks STRICTLY in non-production
+    const devEbooks =
+      process.env.NODE_ENV !== "production"
+        ? getDevEbooks()
+            .filter((eb: any) => eb.active !== false && (!slug || eb.slug === slug || eb.id === slug))
+            .map((eb: any) => ({
+              id: eb.id,
+              title: eb.title,
+              slug: eb.slug,
+              shortDescription: eb.shortDescription || "",
+              description: eb.description || eb.shortDescription || "",
+              price: Number(eb.price),
+              category: {
+                id: slugify(eb.category || "Price Action"),
+                name: eb.category || "Price Action",
+                slug: slugify(eb.category || "Price Action"),
+              },
+              coverImage: eb.coverImage || null,
+              // EXCLUDED: pdfUrl, fileKey
+              pages: eb.pages || 120,
+              featured: eb.featured || false,
+              active: true,
+              whatYouWillLearn: eb.whatYouWillLearn || [
+                "Chart analysis and setup identification",
+                "Risk management & stop-loss rules",
+              ],
+              chapters: (eb.chapters || []).map((ch: any, idx: number) => ({
+                id: ch.id || `ch-${idx + 1}`,
+                title: ch.title || `Chapter ${idx + 1}`,
+                order: ch.order || idx + 1,
+                // EXCLUDED: content
+              })),
+              createdAt: eb.createdAt || new Date().toISOString(),
+            }))
+        : [];
 
     const combined = dbEbooks.map((b: any) => ({
       id: b.id,

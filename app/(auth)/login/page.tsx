@@ -3,7 +3,7 @@
 import { useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signIn, getSession } from "next-auth/react";
 import { Mail, Lock, ArrowRight, AlertCircle, Eye, EyeOff } from "lucide-react";
 
 function LoginForm() {
@@ -32,12 +32,18 @@ function LoginForm() {
       if (res?.error) {
         setError("Invalid email or password. Please try again.");
       } else {
-        const dest =
-          callbackUrl && callbackUrl !== "/dashboard"
-            ? callbackUrl
-            : email.toLowerCase().includes("admin")
-            ? "/admin"
-            : "/dashboard";
+        const session = await getSession();
+        const isAdmin = session?.user?.role === "ADMIN";
+        const hasSafeCustomCallback =
+          Boolean(callbackUrl) &&
+          callbackUrl !== "/dashboard" &&
+          callbackUrl.startsWith("/") &&
+          !callbackUrl.startsWith("//");
+        const dest = hasSafeCustomCallback
+          ? callbackUrl
+          : isAdmin
+          ? "/admin"
+          : "/dashboard";
         router.push(dest);
         router.refresh();
       }

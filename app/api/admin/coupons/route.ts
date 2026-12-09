@@ -31,7 +31,11 @@ export async function GET() {
         orderBy: { createdAt: "desc" },
       });
       return NextResponse.json({ success: true, coupons: dbCoupons });
-    } catch {
+    } catch (dbErr) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Admin coupons DB fetch error:", dbErr);
+        return NextResponse.json({ error: "Database service unavailable" }, { status: 503 });
+      }
       const coupons = readStoreCoupons();
       return NextResponse.json({ success: true, coupons });
     }
@@ -82,8 +86,15 @@ export async function POST(req: NextRequest) {
         },
       });
       return NextResponse.json({ success: true, coupon: newCoupon });
-    } catch {
-      // Dev store write
+    } catch (dbErr: any) {
+      if (dbErr?.code === "P2002") {
+        return NextResponse.json({ error: "A coupon with this code already exists" }, { status: 409 });
+      }
+      if (process.env.NODE_ENV === "production") {
+        console.error("Admin coupon create DB error:", dbErr);
+        return NextResponse.json({ error: "Database unavailable to create coupon" }, { status: 503 });
+      }
+      // Dev store write (non-production only)
       const store = readStoreRaw();
       if (!Array.isArray(store.coupons)) store.coupons = readStoreCoupons();
 
@@ -132,7 +143,11 @@ export async function PATCH(req: NextRequest) {
         data: { ...(typeof active === "boolean" ? { active } : {}) },
       });
       return NextResponse.json({ success: true, coupon: updated });
-    } catch {
+    } catch (dbErr) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Admin coupon patch DB error:", dbErr);
+        return NextResponse.json({ error: "Database unavailable to update coupon" }, { status: 503 });
+      }
       const store = readStoreRaw();
       if (!Array.isArray(store.coupons)) store.coupons = readStoreCoupons();
       const idx = store.coupons.findIndex((c: any) => c.id === id);
@@ -160,7 +175,11 @@ export async function DELETE(req: NextRequest) {
     try {
       await prisma.coupon.delete({ where: { id } });
       return NextResponse.json({ success: true });
-    } catch {
+    } catch (dbErr) {
+      if (process.env.NODE_ENV === "production") {
+        console.error("Admin coupon delete DB error:", dbErr);
+        return NextResponse.json({ error: "Database unavailable or coupon has linked purchases" }, { status: 503 });
+      }
       const store = readStoreRaw();
       if (Array.isArray(store.coupons)) {
         store.coupons = store.coupons.filter((c: any) => c.id !== id);

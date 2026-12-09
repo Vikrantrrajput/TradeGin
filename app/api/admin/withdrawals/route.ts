@@ -1,56 +1,192 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
-import { creditEarnings, createNotification } from "@/lib/services";
-import { NotificationType, WithdrawalStatus } from "@prisma/client";
+import {
+  isWithdrawalsEnabled,
+  maskUpiId,
+  processAdminWithdrawalAction,
+} from "@/lib/services";
+import { LedgerType, ReferralStatus, Role, WithdrawalStatus } from "@prisma/client";
 import { z } from "zod";
 
 const actionSchema = z.object({
-  withdrawalId: z.string(),
-  action: z.enum(["APPROVE", "REJECT"]),
+  withdrawalId: z.string().min(1),
+  action: z.enum([
+    "APPROVE",
+    "MARK_INITIATED",
+    "MARK_PAID",
+    "REJECT",
+    "FLAG_EXCEPTION",
+    "RECONCILE_RELEASE",
+  ]),
   reference: z.string().optional(),
   reason: z.string().optional(),
+  reconciliationRef: z.string().optional(),
+  bankVerifiedFailed: z.boolean().optional(),
 });
+
+async function verifyLiveDbAdmin(userId: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: true },
+  });
+  return user?.role === Role.ADMIN;
+}
 
 export async function GET() {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
 
-    const withdrawals = await prisma.withdrawal.findMany({
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
+    const isLiveAdmin = await verifyLiveDbAdmin(session.user.id);
+    if (!isLiveAdmin) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const [withdrawals, withdrawalsEnabled] = await Promise.all([
+      prisma.withdrawal.findMany({
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              role: true,
+            },
           },
         },
-      },
-      orderBy: { requestedAt: "desc" },
+        orderBy: { requestedAt: "desc" },
+      }),
+      isWithdrawalsEnabled(),
+    ]);
+
+    const userIds = Array.from(new Set(withdrawals.map((w) => w.userId)));
+    const withdrawalIds = withdrawals.map((w) => w.id);
+
+    const [ledgerRows, referralRows, auditLogs] = await Promise.all([
+      userIds.length > 0
+        ? prisma.earningsLedger.findMany({
+            where: { userId: { in: userIds } },
+            select: { userId: true, type: true, amount: true },
+          })
+        : Promise.resolve([]),
+      userIds.length > 0
+        ? prisma.referral.groupBy({
+            by: ["referrerId", "status"],
+            where: { referrerId: { in: userIds } },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+      withdrawalIds.length > 0
+        ? prisma.auditLog.findMany({
+            where: {
+              entityType: "Withdrawal",
+              entityId: { in: withdrawalIds },
+            },
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const actorIds = Array.from(
+      new Set(auditLogs.map((l) => l.userId).filter((id): id is string => Boolean(id)))
+    );
+    const actorUsers =
+      actorIds.length > 0
+        ? await prisma.user.findMany({
+            where: { id: { in: actorIds } },
+            select: { id: true, email: true },
+          })
+        : [];
+    const actorEmailMap = new Map(actorUsers.map((u) => [u.id, u.email]));
+
+    const balanceByUser = new Map<
+      string,
+      { netBalance: number; totalCredited: number; totalReversed: number }
+    >();
+
+    for (const row of ledgerRows) {
+      const current = balanceByUser.get(row.userId) ?? {
+        netBalance: 0,
+        totalCredited: 0,
+        totalReversed: 0,
+      };
+      const amt = Number(row.amount);
+      current.netBalance += amt;
+      if (row.type === LedgerType.CREDIT) current.totalCredited += amt;
+      if (row.type === LedgerType.CREDIT_REVERSAL) current.totalReversed += Math.abs(amt);
+      balanceByUser.set(row.userId, current);
+    }
+
+    const rewardedReferralsByUser = new Map<string, number>();
+    for (const r of referralRows) {
+      if (r.status === ReferralStatus.REWARDED) {
+        rewardedReferralsByUser.set(r.referrerId, r._count._all);
+      }
+    }
+
+    const auditsByWithdrawal = new Map<string, any[]>();
+    for (const log of auditLogs) {
+      const list = auditsByWithdrawal.get(log.entityId) ?? [];
+      list.push({
+        id: log.id,
+        action: log.action,
+        actor: (log.userId ? actorEmailMap.get(log.userId) : null) || log.userId || "system",
+        createdAt: log.createdAt,
+        metadata: log.metadata,
+      });
+      auditsByWithdrawal.set(log.entityId, list);
+    }
+
+    const formatted = withdrawals.map((w) => {
+      const stats = balanceByUser.get(w.userId) ?? {
+        netBalance: 0,
+        totalCredited: 0,
+        totalReversed: 0,
+      };
+      const requiresSettlement =
+        w.status === WithdrawalStatus.PENDING ||
+        w.status === WithdrawalStatus.APPROVED ||
+        w.status === WithdrawalStatus.PROCESSING;
+
+      return {
+        id: w.id,
+        userId: w.userId,
+        user: w.user.name,
+        email: w.user.email,
+        isSelfRequest: w.userId === session.user.id,
+        amount: Number(w.amount),
+        upiId: requiresSettlement ? w.upiId : maskUpiId(w.upiId),
+        maskedUpiId: maskUpiId(w.upiId),
+        status: w.status,
+        reference: w.adminNotes || undefined,
+        requestedAt: new Date(w.requestedAt).toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        processedAt: w.processedAt ? new Date(w.processedAt).toLocaleString("en-IN") : undefined,
+        completedAt: w.completedAt ? new Date(w.completedAt).toLocaleString("en-IN") : undefined,
+        eligibility: {
+          currentBalance: Number(stats.netBalance.toFixed(2)),
+          totalCredited: Number(stats.totalCredited.toFixed(2)),
+          totalReversed: Number(stats.totalReversed.toFixed(2)),
+          rewardedReferrals: rewardedReferralsByUser.get(w.userId) ?? 0,
+        },
+        auditHistory: auditsByWithdrawal.get(w.id) ?? [],
+      };
     });
 
-    const formatted = withdrawals.map((w) => ({
-      id: w.id,
-      user: w.user.name,
-      email: w.user.email,
-      amount: Number(w.amount),
-      upiId: w.upiId,
-      status: w.status,
-      reference: w.adminNotes || undefined,
-      requestedAt: new Date(w.requestedAt).toLocaleString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      completedAt: w.completedAt
-        ? new Date(w.completedAt).toLocaleString("en-IN")
-        : undefined,
-    }));
-
-    return NextResponse.json({ success: true, withdrawals: formatted });
+    return NextResponse.json(
+      {
+        success: true,
+        withdrawalsEnabled,
+        withdrawals: formatted,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error: any) {
     console.error("Admin withdrawals fetch error:", error);
     return NextResponse.json(
@@ -62,99 +198,61 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
 
-    const body = await req.json();
+    const isLiveAdmin = await verifyLiveDbAdmin(session.user.id);
+    if (!isLiveAdmin) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+    }
+
     const parsed = actionSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid action parameters" }, { status: 400 });
     }
 
-    const { withdrawalId, action, reference, reason } = parsed.data;
-
-    const withdrawal = await prisma.withdrawal.findUnique({
-      where: { id: withdrawalId },
-      include: { user: true },
+    const result = await processAdminWithdrawalAction({
+      withdrawalId: parsed.data.withdrawalId,
+      adminUserId: session.user.id,
+      action: parsed.data.action,
+      reference: parsed.data.reference,
+      reason: parsed.data.reason,
+      reconciliationRef: parsed.data.reconciliationRef,
+      bankVerifiedFailed: parsed.data.bankVerifiedFailed,
     });
 
-    if (!withdrawal) {
-      return NextResponse.json({ error: "Withdrawal request not found" }, { status: 404 });
-    }
-
-    if (withdrawal.status !== WithdrawalStatus.PENDING && withdrawal.status !== WithdrawalStatus.PROCESSING) {
+    if (!result.success) {
       return NextResponse.json(
-        { error: `Withdrawal has already been marked as ${withdrawal.status}` },
-        { status: 400 }
+        { error: result.error, code: result.code },
+        { status: result.statusCode }
       );
     }
 
-    if (action === "APPROVE") {
-      const refNote = reference?.trim() || `UPI/${Date.now()}`;
-      const updated = await prisma.withdrawal.update({
-        where: { id: withdrawalId },
-        data: {
-          status: WithdrawalStatus.COMPLETED,
-          completedAt: new Date(),
-          adminNotes: refNote,
-        },
-      });
-
-      // Notify the user of payout completion
-      try {
-        await createNotification({
-          userId: withdrawal.userId,
-          title: "Withdrawal Paid Out! 💸",
-          message: `Your referral payout of ₹${Number(withdrawal.amount)} has been sent to your UPI ID (${withdrawal.upiId}). Reference: ${refNote}`,
-          type: NotificationType.WITHDRAWAL,
-        });
-      } catch {}
-
-      return NextResponse.json({
+    return NextResponse.json(
+      {
         success: true,
-        message: "Withdrawal approved and marked completed",
-        withdrawal: updated,
-      });
-    } else {
-      const rejectReason = reason?.trim() || "Rejected by administrator";
-
-      // 1. Update status to REJECTED
-      const updated = await prisma.withdrawal.update({
-        where: { id: withdrawalId },
-        data: {
-          status: WithdrawalStatus.REJECTED,
-          adminNotes: rejectReason,
+        message: result.message,
+        withdrawal: {
+          id: result.withdrawal.id,
+          status: result.withdrawal.status,
+          reference: result.withdrawal.adminNotes || undefined,
+          processedAt: result.withdrawal.processedAt,
+          completedAt: result.withdrawal.completedAt,
         },
-      });
-
-      // 2. Refund balance back to user's ledger
-      await creditEarnings(
-        withdrawal.userId,
-        Number(withdrawal.amount),
-        `Refund: Withdrawal request rejected (${rejectReason})`,
-        withdrawalId
-      );
-
-      // 3. Notify the user
-      try {
-        await createNotification({
-          userId: withdrawal.userId,
-          title: "Withdrawal Request Rejected",
-          message: `Your withdrawal request of ₹${Number(withdrawal.amount)} was rejected: "${rejectReason}". Funds have been credited back to your TradeGin wallet.`,
-          type: NotificationType.WITHDRAWAL,
-        });
-      } catch {}
-
-      return NextResponse.json({
-        success: true,
-        message: "Withdrawal rejected and funds refunded to user wallet",
-        withdrawal: updated,
-      });
-    }
+      },
+      { status: result.statusCode, headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error: any) {
     console.error("Admin withdrawal update error:", error);
     return NextResponse.json(
-      { error: error?.message || "Failed to update withdrawal" },
+      { error: "Failed to update withdrawal" },
       { status: 500 }
     );
   }

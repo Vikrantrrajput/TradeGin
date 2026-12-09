@@ -38,8 +38,8 @@ export default async function CategoriesCatalogPage() {
     console.warn("Prisma categories query skipped, reading from dev store:", err);
   }
 
-  // Fallback to dev-store if DB has none or is offline
-  if (categories.length === 0) {
+  // Fallback to dev-store ONLY in non-production if DB is offline
+  if (categories.length === 0 && process.env.NODE_ENV !== "production") {
     const devCats = getDevCategories().filter((c) => c.active !== false);
     const devEbooks = getDevEbooks().filter((e) => e.active !== false);
     const devCourses = getDevCourses().filter((c) => c.active !== false);

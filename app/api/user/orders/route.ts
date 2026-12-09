@@ -82,7 +82,7 @@ export async function GET() {
     return NextResponse.json({ success: true, orders });
   } catch (err: any) {
     console.error("User orders fetch error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to load orders" }, { status: 500 });
   }
 }
 

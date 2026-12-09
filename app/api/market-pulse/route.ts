@@ -7,6 +7,7 @@ interface MarketItem {
   value: string;
   change: string;
   positive: boolean;
+  isLive: boolean;
   rawPrice?: number;
   rawChange?: number;
 }
@@ -93,6 +94,7 @@ async function fetchQuote(item: (typeof INDICES)[number]): Promise<MarketItem> {
       value: indianFormatter.format(price),
       change: `${isPositive ? "+" : ""}${changePct.toFixed(2)}%`,
       positive: isPositive,
+      isLive: true,
       rawPrice: price,
       rawChange: changeAmount,
     };
@@ -102,16 +104,19 @@ async function fetchQuote(item: (typeof INDICES)[number]): Promise<MarketItem> {
       value: item.fallbackValue,
       change: item.fallbackChange,
       positive: item.fallbackPositive,
+      isLive: false,
     };
   }
 }
 
 export async function GET() {
   const results = await Promise.all(INDICES.map((item) => fetchQuote(item)));
+  const isLive = results.every((r) => r.isLive);
 
   return NextResponse.json(
     {
       updatedAt: new Date().toISOString(),
+      isLive,
       items: results,
     },
     {

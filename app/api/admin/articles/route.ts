@@ -28,7 +28,7 @@ export async function GET() {
     return NextResponse.json({ success: true, articles });
   } catch (err: any) {
     console.error("Admin articles fetch error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to load articles" }, { status: 500 });
   }
 }
 
@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, article: created }, { status: 201 });
   } catch (err: any) {
     console.error("Admin article creation error:", err);
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Failed to create article" }, { status: 500 });
   }
 }
 
