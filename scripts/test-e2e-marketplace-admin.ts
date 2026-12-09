@@ -526,17 +526,32 @@ async function main() {
 
     const admWdList = (await (
       await fetch(`${base}/api/admin/withdrawals`, { headers: { cookie: adminCookie } })
-    ).json()) as { withdrawals?: Array<{ id: string; upiId: string; maskedUpiId?: string }> };
+    ).json()) as {
+      activeAdminCount?: number;
+      withdrawals?: Array<{ id: string; upiId: string; maskedUpiId?: string }>;
+    };
     const matchedWd = admWdList.withdrawals?.find((w) => w.id === wdId);
     assert(
-      "Admin withdrawal review provides maskedUpiId alongside active settlement UPI",
-      Boolean(matchedWd) && matchedWd!.maskedUpiId?.includes("***") === true && !matchedWd!.maskedUpiId!.includes("seller@")
+      "Admin withdrawal review provides maskedUpiId, activeAdminCount, alongside active settlement UPI",
+      Boolean(matchedWd) &&
+        typeof admWdList.activeAdminCount === "number" &&
+        matchedWd!.maskedUpiId?.includes("***") === true &&
+        !matchedWd!.maskedUpiId!.includes("seller@")
     );
 
     const wdApprove = await fetch(`${base}/api/admin/withdrawals`, {
       method: "PATCH",
       headers: { "content-type": "application/json", cookie: adminCookie },
       body: JSON.stringify({ withdrawalId: wdId, action: "APPROVE" }),
+    });
+    const wdInitiated = await fetch(`${base}/api/admin/withdrawals`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({
+        withdrawalId: wdId,
+        action: "MARK_INITIATED",
+        reason: "Initiated IMPS transfer in HDFC banking portal",
+      }),
     });
     const wdPay = await fetch(`${base}/api/admin/withdrawals`, {
       method: "PATCH",
@@ -549,8 +564,20 @@ async function main() {
     });
     const wdPayJson = (await wdPay.json()) as { withdrawal?: { status: string; upiId?: string } };
     assert(
-      "Admin two-step APPROVE -> MARK_PAID with valid UTR succeeds (COMPLETED)",
-      wdApprove.status === 200 && wdPay.status === 200 && wdPayJson.withdrawal?.status === "COMPLETED"
+      "Admin full manual lifecycle APPROVE -> MARK_INITIATED -> MARK_PAID with valid UTR succeeds (COMPLETED)",
+      wdApprove.status === 200 &&
+        wdInitiated.status === 200 &&
+        wdPay.status === 200 &&
+        wdPayJson.withdrawal?.status === "COMPLETED"
+    );
+
+    const [custWdPage, admWdPage] = await Promise.all([
+      fetch(`${base}/dashboard/withdrawals`, { headers: { cookie: refCookie } }),
+      fetch(`${base}/admin/withdrawals`, { headers: { cookie: adminCookie } }),
+    ]);
+    assert(
+      "Customer and Admin withdrawal pages render 200 cleanly when withdrawals enabled",
+      custWdPage.status === 200 && admWdPage.status === 200
     );
 
     // Silence unused var warning cleanly

@@ -48,6 +48,7 @@ interface WithdrawalItem {
 export default function AdminWithdrawalsPage() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalItem[]>([]);
   const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(false);
+  const [activeAdminCount, setActiveAdminCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("ALL");
@@ -71,7 +72,7 @@ export default function AdminWithdrawalsPage() {
     if (!res.ok) {
       throw new Error(data.error || "Failed to load withdrawals");
     }
-    return data as { withdrawals?: WithdrawalItem[]; withdrawalsEnabled?: boolean };
+    return data as { withdrawals?: WithdrawalItem[]; withdrawalsEnabled?: boolean; activeAdminCount?: number };
   }, []);
 
   const loadWithdrawals = async () => {
@@ -81,6 +82,9 @@ export default function AdminWithdrawalsPage() {
       const data = await fetchAdminWithdrawals();
       setWithdrawals(data.withdrawals || []);
       setWithdrawalsEnabled(data.withdrawalsEnabled === true);
+      if (typeof data.activeAdminCount === "number") {
+        setActiveAdminCount(data.activeAdminCount);
+      }
     } catch (err: unknown) {
       console.error("Failed to load withdrawals:", err);
       setBannerError(err instanceof Error ? err.message : "Network error while loading withdrawal queue.");
@@ -96,6 +100,9 @@ export default function AdminWithdrawalsPage() {
         if (!active) return;
         setWithdrawals(data.withdrawals || []);
         setWithdrawalsEnabled(data.withdrawalsEnabled === true);
+        if (typeof data.activeAdminCount === "number") {
+          setActiveAdminCount(data.activeAdminCount);
+        }
       })
       .catch((err: unknown) => {
         if (!active) return;
@@ -229,6 +236,16 @@ export default function AdminWithdrawalsPage() {
           </button>
         ))}
       </div>
+
+      {activeAdminCount !== null && activeAdminCount < 2 && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+          <div>
+            <span className="font-bold">Single-ADMIN Mode Active ({activeAdminCount} ADMIN): </span>
+            Routine customer payouts (<code className="font-mono">PENDING &rarr; APPROVED &rarr; PAID</code>) and pre-approval rejections work normally with 1 ADMIN. Releasing reserved funds after approval (<code className="font-mono">Reconcile &amp; Release</code>) and self-withdrawals enforce dual-admin separation of duties and require a second designated ADMIN account.
+          </div>
+        </div>
+      )}
 
       {bannerError && (
         <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2.5">
@@ -391,20 +408,36 @@ export default function AdminWithdrawalsPage() {
                               <Banknote className="w-3.5 h-3.5" /> Mark Paid
                             </button>
                             {w.status === "APPROVED" && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActiveAction({
-                                    id: w.id,
-                                    mode: "MARK_INITIATED",
-                                    input: "",
-                                  })
-                                }
-                                disabled={actionLoading === w.id}
-                                className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition-colors flex items-center gap-1"
-                              >
-                                <AlertTriangle className="w-3.5 h-3.5" /> Mark Initiated
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveAction({
+                                      id: w.id,
+                                      mode: "MARK_INITIATED",
+                                      input: "",
+                                    })
+                                  }
+                                  disabled={actionLoading === w.id}
+                                  className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold transition-colors flex items-center gap-1"
+                                >
+                                  <AlertTriangle className="w-3.5 h-3.5" /> Mark Initiated
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setActiveAction({
+                                      id: w.id,
+                                      mode: "FLAG_EXCEPTION",
+                                      input: "",
+                                    })
+                                  }
+                                  disabled={actionLoading === w.id}
+                                  className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 text-xs font-bold transition-colors flex items-center gap-1"
+                                >
+                                  <AlertCircle className="w-3.5 h-3.5" /> Flag Exception
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
