@@ -1,6 +1,6 @@
-﻿"use client";
+"use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import {
   Wallet,
   Copy,
@@ -56,41 +56,45 @@ export default function ReferralsDashboardPage() {
     conversionRate: 0,
   });
 
-  const referralCode = (session?.user as any)?.referralCode || "TG" + Math.random().toString(36).toUpperCase().slice(2, 7);
+  const referralCode = (session?.user as { referralCode?: string } | undefined)?.referralCode || "";
   const appUrl =
     typeof window !== "undefined"
       ? window.location.origin
       : process.env.NEXT_PUBLIC_APP_URL || "https://tradegin.in";
-  const referralLink = `${appUrl}/signup?ref=${referralCode}`;
-
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetch("/api/user/referrals");
-      const data = await res.json();
-      if (data.success) {
-        setReferrals(data.referrals || []);
-        setLedger(data.ledger || []);
-        setStats(data.stats || stats);
-      }
-    } catch (err) {
-      console.error("Failed to load referral data:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const referralLink = referralCode ? `${appUrl}/signup?ref=${referralCode}` : "Loading referral link...";
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    let active = true;
+    async function loadReferrals() {
+      try {
+        const res = await fetch("/api/user/referrals");
+        const data = await res.json();
+        if (active && data.success) {
+          setReferrals(data.referrals || []);
+          setLedger(data.ledger || []);
+          if (data.stats) setStats(data.stats);
+        }
+      } catch (err) {
+        console.error("Failed to load referral data:", err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadReferrals();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleCopy = () => {
+    if (!referralCode) return;
     navigator.clipboard.writeText(referralLink);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShareWhatsApp = () => {
+    if (!referralCode) return;
     const msg = encodeURIComponent(
       `Hey! Join me on TradeGin — India's best trading education platform.\nUse my referral link to sign up and get started!\n${referralLink}`
     );
@@ -130,7 +134,7 @@ export default function ReferralsDashboardPage() {
               Your Referral Code
             </span>
             <span className="text-2xl font-black font-mono tracking-widest text-white mt-0.5 block">
-              {referralCode}
+              {referralCode || "------"}
             </span>
           </div>
         </div>
@@ -140,7 +144,8 @@ export default function ReferralsDashboardPage() {
             <span className="truncate mr-2">{referralLink}</span>
             <button
               onClick={handleCopy}
-              className="p-1 hover:text-emerald-400 shrink-0 transition-colors"
+              disabled={!referralCode}
+              className="p-1 hover:text-emerald-400 disabled:opacity-50 shrink-0 transition-colors"
               title="Copy referral link"
             >
               {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
@@ -149,7 +154,8 @@ export default function ReferralsDashboardPage() {
 
           <button
             onClick={handleShareWhatsApp}
-            className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-white text-emerald-950 text-xs font-bold hover:bg-emerald-50 transition-colors flex items-center justify-center gap-2 shrink-0 shadow-sm"
+            disabled={!referralCode}
+            className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-white text-emerald-950 text-xs font-bold hover:bg-emerald-50 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 shrink-0 shadow-sm"
           >
             <Share2 className="w-4 h-4" /> Share on WhatsApp
           </button>
