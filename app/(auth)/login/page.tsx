@@ -29,7 +29,7 @@ function LoginForm() {
         redirect: false,
       });
 
-      if (res?.error) {
+      if (!res || res.error || res.ok === false) {
         setError("Invalid email or password. Please try again.");
       } else {
         const session = await getSession();
