@@ -3,28 +3,17 @@ import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { authConfig, isArchivedAccountEmail } from "@/lib/auth.config";
+
+export { isArchivedAccountEmail };
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
 });
 
-export function isArchivedAccountEmail(email?: string | null): boolean {
-  if (!email) return false;
-  const low = email.toLowerCase().trim();
-  return low.endsWith("@demo-reset.tradegin.invalid") || low.endsWith("@released.tradegin.invalid");
-}
-
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  secret: process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET,
-  session: {
-    strategy: "jwt",
-    maxAge: 7 * 24 * 60 * 60, // 7 days
-  },
-  pages: {
-    signIn: "/login",
-    error: "/login",
-  },
+  ...authConfig,
   providers: [
     Credentials({
       name: "credentials",
