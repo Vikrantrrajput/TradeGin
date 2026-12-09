@@ -10,7 +10,8 @@ import {
 } from "@/lib/services";
 import { withdrawalSchema } from "@/lib/validations";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { WithdrawalStatus } from "@prisma/client";
+import { LedgerType, WithdrawalStatus } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
 
 export async function GET() {
   try {
@@ -21,13 +22,20 @@ export async function GET() {
 
     const userId = session.user.id;
     try {
-      const [rawBalance, minWithdrawal, withdrawalsEnabled, withdrawals] = await Promise.all([
+      const [rawBalance, minWithdrawal, withdrawalsEnabled, withdrawals, earnedAggregate] = await Promise.all([
         getUserAvailableBalance(userId),
         getSettingNumber("min_withdrawal_amount", 500),
         isWithdrawalsEnabled(),
         prisma.withdrawal.findMany({
           where: { userId },
           orderBy: { requestedAt: "desc" },
+        }),
+        prisma.earningsLedger.aggregate({
+          where: {
+            userId,
+            type: { in: [LedgerType.CREDIT, LedgerType.CREDIT_REVERSAL] },
+          },
+          _sum: { amount: true },
         }),
       ]);
 
@@ -39,11 +47,15 @@ export async function GET() {
 
       const pendingTotal = withdrawals
         .filter((w) => pendingStatuses.has(w.status))
-        .reduce((sum, w) => sum + Number(w.amount), 0);
+        .reduce((sum, w) => sum.plus(new Decimal(w.amount.toString())), new Decimal(0))
+        .toNumber();
 
       const completedTotal = withdrawals
         .filter((w) => w.status === WithdrawalStatus.COMPLETED)
-        .reduce((sum, w) => sum + Number(w.amount), 0);
+        .reduce((sum, w) => sum.plus(new Decimal(w.amount.toString())), new Decimal(0))
+        .toNumber();
+
+      const earnedTotal = Math.max(0, Number(earnedAggregate._sum.amount ?? 0));
 
       const sanitizedWithdrawals = withdrawals.map((w) => ({
         id: w.id,
@@ -60,6 +72,7 @@ export async function GET() {
         {
           success: true,
           balance: Math.max(0, rawBalance),
+          earnedTotal,
           deficit: rawBalance < 0 ? Math.abs(rawBalance) : 0,
           minWithdrawal,
           withdrawalsEnabled,
@@ -104,6 +117,7 @@ export async function POST(req: NextRequest) {
     const rl = await checkRateLimit(`withdraw-request:${session.user.id}:${clientIp}`, {
       limit: 10,
       windowMs: 60000,
+      failClosed: true,
     });
     if (!rl.allowed) {
       return NextResponse.json(

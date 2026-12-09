@@ -465,12 +465,27 @@ async function main() {
     );
 
     // Withdrawals disabled by default
+    const wdGetDisabled = (await (
+      await fetch(`${base}/api/withdrawals`, { headers: { cookie: refCookie } })
+    ).json()) as { withdrawalsEnabled?: boolean; earnedTotal?: number };
+    assert(
+      "Withdrawal GET returns withdrawalsEnabled=false & earnedTotal when disabled",
+      wdGetDisabled.withdrawalsEnabled === false && typeof wdGetDisabled.earnedTotal === "number"
+    );
+
     const wdDisabled = await fetch(`${base}/api/withdrawals`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: refCookie },
       body: JSON.stringify({ amount: 500, upiId: "seller@okicici" }),
     });
     assert("Withdrawal POST blocked (403) when withdrawals_enabled is false/unset", wdDisabled.status === 403);
+
+    const invalidSettings = await fetch(`${base}/api/admin/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({ minWithdrawalAmount: -100 }),
+    });
+    assert("Admin settings POST rejects negative minWithdrawalAmount (400)", invalidSettings.status === 400);
 
     // Temporarily enable withdrawals in isolated DB to verify manual Admin workflow end-to-end
     await prisma.platformSetting.upsert({
@@ -482,6 +497,16 @@ async function main() {
     await prisma.earningsLedger.create({
       data: { userId: regRef.user.id, type: "CREDIT", amount: 500, description: "E2E Bonus Credit for Withdrawal Flow" },
     });
+
+    const wdGetEnabled = (await (
+      await fetch(`${base}/api/withdrawals`, { headers: { cookie: refCookie } })
+    ).json()) as { withdrawalsEnabled?: boolean; earnedTotal?: number; balance?: number };
+    assert(
+      "Withdrawal GET reflects enabled state and non-negative earnedTotal/balance",
+      wdGetEnabled.withdrawalsEnabled === true &&
+        Number(wdGetEnabled.earnedTotal) >= 500 &&
+        Number(wdGetEnabled.balance) >= 500
+    );
 
     const wdOver = await fetch(`${base}/api/withdrawals`, {
       method: "POST",

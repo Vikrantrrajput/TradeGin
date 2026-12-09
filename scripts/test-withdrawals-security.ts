@@ -551,28 +551,122 @@ async function runTests() {
     txFailedProperly && withdrawals.length === wdBeforeErr && ledger.length === ledBeforeErr
   );
 
+  // Scenario 16: Decimal precision INR amounts (₹500.14, ₹500.99) accepted & 3-decimal rejected
+  const dec14Valid = withdrawalSchema.safeParse({ amount: 500.14, upiId: "trader@okicici" });
+  const dec99Valid = withdrawalSchema.safeParse({ amount: 500.99, upiId: "trader@okicici" });
+  const dec3PlacesInvalid = withdrawalSchema.safeParse({ amount: 500.123, upiId: "trader@okicici" });
+  const negInvalid = withdrawalSchema.safeParse({ amount: -500, upiId: "trader@okicici" });
+  ledger.push({
+    id: "led_dec_1",
+    userId: "user_dec",
+    type: LedgerType.CREDIT,
+    amount: new Decimal("500.14"),
+    description: "Decimal credit test",
+    referenceId: "ref_dec_1",
+  });
+  const decWd = await requestWithdrawal("user_dec", 500.14, "trader@okicici");
+  assert(
+    "Scenario 16: IEEE-754 float-safe Decimal check accepts ₹500.14/₹500.99 and rejects >2 decimals or negative",
+    dec14Valid.success &&
+      dec99Valid.success &&
+      !dec3PlacesInvalid.success &&
+      !negInvalid.success &&
+      decWd.success &&
+      ledger.filter((l) => l.userId === "user_dec").reduce((a, b) => a + Number(b.amount), 0) === 0
+  );
+
+  // Scenario 17: Refund clawback while PENDING blocks APPROVE (409 REFUND_DEFICIT_DETECTED) & REJECT restores to 0
+  ledger.push({
+    id: "led_pend_1",
+    userId: "user_refund_pending",
+    type: LedgerType.CREDIT,
+    amount: new Decimal("600.00"),
+    description: "Pending refund test credit",
+    referenceId: "ref_rp_1",
+  });
+  const rpReq = await requestWithdrawal("user_refund_pending", 600, "rp@okaxis");
+  // Now simulate full buyer refund reversing the ₹600 commission while withdrawal is PENDING
+  ledger.push({
+    id: "led_pend_rev_1",
+    userId: "user_refund_pending",
+    type: LedgerType.CREDIT_REVERSAL,
+    amount: new Decimal("-600.00"),
+    description: "Buyer refund clawback while withdrawal PENDING",
+    referenceId: "ref_rp_1",
+  });
+  const approveOnDeficit = await processAdminWithdrawalAction({
+    withdrawalId: rpReq.withdrawal.id,
+    adminUserId: "admin_1",
+    action: "APPROVE",
+  });
+  const rejectOnDeficit = await processAdminWithdrawalAction({
+    withdrawalId: rpReq.withdrawal.id,
+    adminUserId: "admin_1",
+    action: "REJECT",
+    reason: "Rejected due to buyer referral refund clawback",
+  });
+  const rpAudit = await verifyUserLedgerConsistency("user_refund_pending");
+  assert(
+    "Scenario 17: Refund clawback while PENDING blocks APPROVE (409 REFUND_DEFICIT_DETECTED) & REJECT restores 0 balance",
+    !approveOnDeficit.success &&
+      approveOnDeficit.statusCode === 409 &&
+      approveOnDeficit.code === "REFUND_DEFICIT_DETECTED" &&
+      rejectOnDeficit.success &&
+      rejectOnDeficit.withdrawal.status === WithdrawalStatus.REJECTED &&
+      rpAudit.consistent &&
+      rpAudit.summary.rawLedgerBalance === 0
+  );
+
+  // Scenario 18: Refund clawback AFTER COMPLETED payout creates negative deficit & blocks subsequent withdrawal
+  ledger.push({
+    id: "led_u1_refund_post_paid",
+    userId: "user_1",
+    type: LedgerType.CREDIT_REVERSAL,
+    amount: new Decimal("-1000.00"),
+    description: "Post-payout refund clawback",
+    referenceId: "ref_1",
+  });
+  const u1PostRefundReq = await requestWithdrawal("user_1", 500, "u1@okicici");
+  const u1PostRefundAudit = await verifyUserLedgerConsistency("user_1");
+  assert(
+    "Scenario 18: Post-COMPLETED refund clawback blocks new withdrawal on deficit & keeps ledger mathematically consistent",
+    !u1PostRefundReq.success &&
+      u1PostRefundReq.code === "INSUFFICIENT_BALANCE" &&
+      u1PostRefundAudit.consistent &&
+      u1PostRefundAudit.summary.rawLedgerBalance < 0
+  );
+
   // Scenarios 5 & 6: Verify API & UI activation & authorization gates
   const root = path.resolve(__dirname, "..");
   const custApiSrc = fs.readFileSync(path.join(root, "app/api/withdrawals/route.ts"), "utf-8");
   const adminApiSrc = fs.readFileSync(path.join(root, "app/api/admin/withdrawals/route.ts"), "utf-8");
+  const settingsApiSrc = fs.readFileSync(path.join(root, "app/api/admin/settings/route.ts"), "utf-8");
+  const custUiSrc = fs.readFileSync(path.join(root, "app/dashboard/withdrawals/page.tsx"), "utf-8");
   const adminUiSrc = fs.readFileSync(path.join(root, "app/admin/withdrawals/page.tsx"), "utf-8");
   const settingsUiSrc = fs.readFileSync(path.join(root, "app/admin/settings/page.tsx"), "utf-8");
 
   assert(
-    "Scenario 5: Customer withdrawal API enforces auth(), rate-limit, and fail-closed withdrawals_enabled flag",
+    "Scenario 5: Customer withdrawal API enforces auth(), fail-closed rate-limit, Decimal math, & earnedTotal",
     custApiSrc.includes("const session = await auth()") &&
-      custApiSrc.includes("checkRateLimit") &&
+      custApiSrc.includes("failClosed: true") &&
       custApiSrc.includes("isWithdrawalsEnabled()") &&
+      custApiSrc.includes("earnedTotal") &&
       custApiSrc.includes("WITHDRAWALS_COMING_SOON")
   );
   assert(
-    "Scenario 6: Admin withdrawal API requires requireAdmin() + live DB role verification",
-    adminApiSrc.includes("requireAdmin()") && adminApiSrc.includes("verifyLiveDbAdmin")
+    "Scenario 6: Admin withdrawal & settings APIs enforce requireAdmin(), live DB role check, & zod bounds",
+    adminApiSrc.includes("requireAdmin()") &&
+      adminApiSrc.includes("verifyLiveDbAdmin") &&
+      settingsApiSrc.includes("verifyLiveDbAdmin") &&
+      settingsApiSrc.includes("adminSettingsSchema.safeParse")
   );
   assert(
-    "Admin withdrawal UI removes browser prompt/alert dialogs and settings UI surfaces save errors honestly",
+    "Admin & Customer UIs display honest state-aware copy, refund deficit alerts, and fail-honest save state",
     !adminUiSrc.includes("prompt(") &&
       !adminUiSrc.includes("alert(") &&
+      adminUiSrc.includes("Refund Deficit:") &&
+      custUiSrc.includes("Manual UPI Payouts Active") &&
+      custUiSrc.includes("Total Net Earned:") &&
       settingsUiSrc.includes("saveError") &&
       !settingsUiSrc.includes("} catch {\n      setSaved(true)")
   );

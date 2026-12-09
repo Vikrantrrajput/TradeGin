@@ -57,20 +57,40 @@
   - To refund an eligible customer order (per `/refund-policy`), issue the refund in your **Razorpay LIVE Dashboard**, ensuring Razorpay sends the `refund.processed` webhook to `https://tradegin.netlify.app/api/webhooks/razorpay`. TradeGin automatically updates the purchase refund state and reverses any credited referral commission cleanly on webhook delivery.
 - **Razorpay Pre-Flight Checklist Before Accepting Real Customer Payments:**
   1. Confirm Netlify `production` environment variables (`RAZORPAY_KEY_ID`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) hold **LIVE** (`rzp_live_...`) keys from your active KYC-verified Razorpay account (Netlify CLI masks secret values, so confirm directly in Netlify Dashboard + Razorpay LIVE Dashboard).
-  2. Confirm Razorpay **LIVE Webhook** points to `https://tradegin.netlify.app/api/webhooks/razorpay` with events `payment.captured`, `order.paid`, `payment.failed`, and `refund.processed` enabled and its signing secret matching `RAZORPAY_WEBHOOK_SECRET`.
+  2. Confirm Razorpay **LIVE Webhook** points to `https://tradegin.netlify.app/api/webhooks/razorpay` with events `payment.captured`, `order.paid`, `payment.failed`, `refund.processed`, `payment.dispute.created`, `payment.dispute.lost`, `payment.dispute.won`, and `payment.dispute.closed` enabled and its signing secret matching `RAZORPAY_WEBHOOK_SECRET`.
   3. Complete one controlled low-value LIVE purchase (`₹10`–`₹100`) on an owner-published product and verify order reconciliation + library unlock before public promotion.
 
 ---
 
-## 4. Referrals & Manual Withdrawals Management
+## 4. Referrals, Financial Controls & Manual Withdrawals SOP
 
-- **Referrals (`/admin/referrals` & `/admin/settings`):**
-  - Commissions credit automatically when a referred user completes a verified `PAID` purchase (`10%` or configured product/category rate, capped safely at collected price).
-  - Self-referrals are blocked; refunded orders reverse the corresponding referral credit.
-- **Manual UPI Withdrawals (`/admin/withdrawals`):**
-  - **Default Safety State:** `withdrawals_enabled` is **`false`** at launch. Customers see a safe disabled notice until you explicitly choose to activate payouts.
-  - **When Enabled Later:** Requests enter `PENDING` (funds atomically reserved) -> ADMIN reviews masked UPI & net ledger balance -> clicks **Approve** (`APPROVED`) -> sends manual UPI/IMPS bank transfer outside TradeGin -> enters genuine bank **UTR** via **Mark Paid** (`COMPLETED`).
-  - **Exception Safety:** Once `APPROVED` or `PROCESSING`, plain `Reject` is blocked; releasing reserved funds from an initiated payout requires **Reconcile & Release** with bank failure verification and two distinct `ADMIN` operators.
+### A. Commission Earning & Balance Calculation (`/admin/referrals` & `/admin/settings`)
+- **How Commissions Are Earned:** Credits are created inside `EarningsLedger` (`type: CREDIT`) only after a referred buyer completes a verified `PAID` purchase (`10%` or configured product/category flat rate, never exceeding collected `finalPrice`). Self-referrals and duplicate per-buyer referral rewards are blocked by database constraints.
+- **How Balances Are Calculated (Exact Double-Entry):**
+  - `Available Balance` = Sum(`CREDIT` + `CREDIT_REVERSAL` + `DEBIT` + `DEBIT_REVERSAL`), computed in PostgreSQL with exact `Decimal` precision.
+  - `Total Net Earned` = Sum(`CREDIT` + `CREDIT_REVERSAL`) (lifetime referral earnings after refund reversals).
+  - `Pending / In-Review` = Sum of active `Withdrawal` amounts (`PENDING`, `APPROVED`, `PROCESSING`).
+  - `Completed Paid Out` = Sum of `COMPLETED` withdrawals.
+  - Note: Any buyer full refund or lost chargeback writes a negative `CREDIT_REVERSAL` entry. If that pushes a referrer's ledger negative (`Refund Deficit`), withdrawals stay locked (`₹0` withdrawable) until future commissions offset the deficit.
+
+### B. Customer Request & Admin Manual Settlement Workflow (`/admin/withdrawals`)
+1. **Default Safety State (`withdrawals_enabled = false`):** Launch state keeps withdrawals **disabled** (`Withdrawals coming soon. Stay tuned!` in `/dashboard/withdrawals` and HTTP `403 WITHDRAWALS_COMING_SOON` on `POST /api/withdrawals`). Enable **Withdrawals** in `/admin/settings` only when ready to operate manual payouts.
+2. **Customer Request:** Eligible customers enter an amount (`>= minWithdrawalAmount`, up to `₹1,00,000`, `<= Available Balance`) and UPI handle (`user@bank`). Submitting acquires an exclusive database row lock on the user, creates one `PENDING` request, and atomically writes a negative `DEBIT` ledger reservation (one active request per user; duplicate/concurrent requests are rejected).
+3. **Admin Review (`/admin/withdrawals`):** Open the queue and verify:
+   - The `Self-Locked` badge (admins **cannot** approve, reject, or pay their own withdrawal requests).
+   - Customer `Net Bal`, `Credited`, `Reversed`, and any red **`Refund Deficit`** warning badge.
+   - If `APPROVE` is clicked on a `PENDING` request whose user fell into a refund deficit while waiting, the backend automatically blocks approval (`409 REFUND_DEFICIT_DETECTED`)—click **Reject** with a reason to release the `PENDING` reservation (`DEBIT_REVERSAL`) and offset the deficit.
+4. **Manual Bank/UPI Payout Completion (Strict Duplicate-Prevention Rule):**
+   - Click **Approve** (`PENDING -> APPROVED`), or optionally **Mark Initiated** (`APPROVED -> PROCESSING`) while verifying a bank transfer.
+   - Independently send the INR amount via your business bank/UPI app to the customer's unmasked UPI ID shown on the active row.
+   - **CRITICAL:** **Mark Paid (`COMPLETED`) MUST ONLY be clicked AFTER independently confirming in your bank/UPI statement that the money was actually debited and settled.** Never guess or enter placeholder references (`test`, `pending`, `000000`).
+   - Enter the exact unique bank **UTR / Transaction Reference** (6–64 chars). TradeGin enforces global UTR uniqueness across all withdrawals so the same UTR cannot accidentally settle two requests. Once `COMPLETED`, the request is terminal and raw UPI IDs are masked again.
+5. **Failed Payouts, Chargebacks & Disputes:**
+   - **Failed Payout Before Confirmation:** Plain **Reject** is blocked on `APPROVED` and `PROCESSING` requests (`409 RECONCILIATION_REQUIRED`) so funds already sent via bank cannot be silently refunded to the TradeGin wallet. Verify bank statement non-settlement first, then use **Reconcile & Release** with bank failure confirmation, statement reference, and **two distinct `ADMIN` operators**.
+   - **Razorpay Refunds & Disputes/Chargebacks:** `refund.processed` (full) and `payment.dispute.lost` webhooks automatically revoke course/eBook entitlement (`REFUNDED`), restore coupon quota, write a unique `RefundRecord`, and record a referral `CREDIT_REVERSAL` + `AuditLog`. Open disputes (`payment.dispute.created`) log `PAYMENT_DISPUTE_OPENED` for review without revoking legitimate buyers prematurely.
+6. **Balance Reconciliation & Emergency Kill Switch:**
+   - Use `/admin/referrals` (**Reconcile Pending Referrals**) if a webhook-recovered payment ever missed referral crediting, or verify double-entry invariants (`rawLedgerBalance == netReferralCredits - pendingReserved - settledCompleted`).
+   - **Emergency Kill Switch:** If any financial or payment anomaly is suspected, immediately open **Admin -> Settings** (`/admin/settings`), turn **Withdrawals Enabled OFF**, and click **Save Settings** (`withdrawals_enabled = false`). All new `POST /api/withdrawals` calls immediately fail closed with HTTP `403`, preserving every existing ledger & audit record intact.
 
 ---
 
@@ -105,14 +125,15 @@
 | --- | --- | --- |
 | **Production Website (`master` deploy)** | **PENDING OWNER ACTION** | Staging `fb728d66` ready & verified (`42/42` smoke); `master` merge/deploy awaits owner approval |
 | **ADMIN Authentication** | **VERIFIED** *(Staging)* / **PENDING OWNER ACTION** *(Prod)* | Staging `omkarshihare942@gmail.com` logged in as `ADMIN`; Edge split auth `21/21`, password change verified (`PATCH /api/user/profile`) |
-| **Catalog CRUD (`/admin`)** | **VERIFIED** *(Isolated E2E + UI)* | `33/33` HTTP E2E + `23/23` Admin/Dashboard UI route checks passed |
+| **Catalog CRUD (`/admin`)** | **VERIFIED** *(Isolated E2E + UI)* | `36/36` HTTP E2E + `23/23` Admin/Dashboard UI route checks passed |
 | **Product Publishing** | **VERIFIED** *(Staging)* | `[TEST] Price Action Starter Kit (₹10)` published & verified live; production holds `0` commercial items (client populates post-handover) |
 | **Customer Checkout** | **VERIFIED** *(Staging TEST)* | Server pricing, coupons, `100%` coupon checkout, and `[TEST]` hosted Razorpay flow (`order_UA0fWSxBlnS6C3` / `pay_UA0mmRbExBWbVl`) reconciled |
 | **LIVE Razorpay Payment** | **PENDING OWNER ACTION** | Netlify `production` keys & secrets present (masked by CLI); LIVE key prefix, webhook registration & 1 controlled LIVE transaction require owner verification |
-| **Purchase Fulfillment** | **VERIFIED** | Webhook `payment.captured` + `order.paid` idempotently reconciled (`PAID`, `1` order, `0` duplicates) + `35/35` Neon DB integration |
+| **Purchase Fulfillment & Chargebacks** | **VERIFIED** | Webhook `payment.captured`, `order.paid`, `refund.processed`, & `payment.dispute.lost` idempotently reconciled (`79/79` payment + `37/37` Neon DB integration) |
+| **Referrals & Manual Withdrawals** | **VERIFIED** *(Default Safe-Off)* | `29/29` Withdrawal Security + `14/14` Phase 2 Concurrency/Deficit/Reconciliation checks passed; `withdrawals_enabled` defaults `false` until admin toggles ON |
 | **Protected Content** | **VERIFIED** | Web Reader `pdfUrl: null`, course lessons & progress gated (`403` unpurchased/outsider, `200` paid owner) |
 | **Orders** | **VERIFIED** | Buyer `/dashboard/orders` isolated & Admin `/admin/orders` verified (`200`) |
 | **Security** | **VERIFIED** | `0` npm vulnerabilities (`next@16.5.1`), `no-store` private APIs, CSP/XFO headers, archived JWT invalidation, `6/6` migration parity, production backup restore verified |
 | **Password Recovery** | **BLOCKED** *(Config)* | Code & token lifecycle tested (`18/18` unit tests); live `/api/auth/forgot-password` returns fail-closed `503` until `RESEND_API_KEY` + `RESEND_FROM_EMAIL` are supplied |
 | **Support Configuration** | **PENDING OWNER ACTION** | `/contact` form persists to `AuditLog` (`200`); `support_email` & `support_phone` in `/admin/settings` and helpline display await owner values |
-| **Client Documentation** | **VERIFIED** | Complete handover package, catalog checklist, and release/rollback runbook delivered in `handover/` |
+| **Client Documentation** | **VERIFIED** | Complete handover package, withdrawal SOP, catalog checklist, and release/rollback runbook delivered in `handover/` |

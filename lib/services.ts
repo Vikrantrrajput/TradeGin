@@ -39,7 +39,7 @@ export async function getReferralSettings() {
   const ebookAmount = parseFloat(map.get("ebook_referral_amount") ?? "100") || 100;
   const courseAmount = parseFloat(map.get("course_referral_amount") ?? "1000") || 1000;
   const defaultAmount = parseFloat(map.get("referral_reward_amount") ?? "100") || 100;
-  const minWithdrawal = parseFloat(map.get("min_withdrawal_amount") ?? "200") || 200;
+  const minWithdrawal = parseFloat(map.get("min_withdrawal_amount") ?? "500") || 500;
   const commissionPercent = parseFloat(map.get("referral_commission_percent") ?? "10") || 10;
   const programEnabledRaw = map.get("referral_program_enabled") ?? "true";
   const eligibleTypesRaw = map.get("referral_eligible_types") ?? '["EBOOK", "COURSE"]';
@@ -763,7 +763,17 @@ export async function requestWithdrawal(
   amount: number,
   upiId: string
 ): Promise<{ success: boolean; error?: string; code?: string; withdrawal?: any }> {
-  if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+  let reqDecimal: Decimal;
+  try {
+    reqDecimal = new Decimal(String(amount));
+  } catch {
+    return {
+      success: false,
+      code: "INVALID_AMOUNT",
+      error: "Amount must be a valid number.",
+    };
+  }
+  if (!Number.isFinite(amount) || amount <= 0 || reqDecimal.decimalPlaces() > 2) {
     return {
       success: false,
       code: "INVALID_AMOUNT",
@@ -835,14 +845,15 @@ export async function requestWithdrawal(
           );
         }
 
-        // 4. Compute net withdrawable balance under exclusive user lock (accounts for refunds/reversals)
+        // 4. Compute net withdrawable balance under exclusive user lock using exact Decimal math
         const ledgerSum = await tx.earningsLedger.aggregate({
           where: { userId },
           _sum: { amount: true },
         });
-        const currentBalance = Number(ledgerSum._sum.amount ?? 0);
+        const balanceDecimal = new Decimal(ledgerSum._sum.amount ?? 0);
+        const currentBalance = Number(balanceDecimal.toFixed(2));
 
-        if (currentBalance <= 0 || amount > currentBalance) {
+        if (balanceDecimal.lessThanOrEqualTo(0) || reqDecimal.greaterThan(balanceDecimal)) {
           throw new Error(`INSUFFICIENT_BALANCE: Available: ₹${Math.max(0, currentBalance)}`);
         }
 
@@ -852,7 +863,7 @@ export async function requestWithdrawal(
         const withdrawal = await tx.withdrawal.create({
           data: {
             userId,
-            amount: new Decimal(amount),
+            amount: reqDecimal,
             upiId: normalizedUpi,
             status: WithdrawalStatus.PENDING,
           },
@@ -863,7 +874,7 @@ export async function requestWithdrawal(
           data: {
             userId,
             type: LedgerType.DEBIT,
-            amount: new Decimal(-Math.abs(amount)),
+            amount: reqDecimal.negated(),
             description: `Withdrawal request #${withdrawal.id} to ${maskedUpi}`,
             referenceId: withdrawal.id,
           },
@@ -1017,6 +1028,22 @@ export async function processAdminWithdrawalAction({
             statusCode: 400,
             code: "INVALID_STATE_TRANSITION",
             error: `Cannot approve withdrawal from ${withdrawal.status} state.`,
+          };
+        }
+
+        // Prevent payout approval if a subsequent refund/clawback put the user's ledger into deficit
+        const currentLedgerAgg = await tx.earningsLedger.aggregate({
+          where: { userId: withdrawal.userId },
+          _sum: { amount: true },
+        });
+        const netBalanceDecimal = new Decimal(currentLedgerAgg._sum.amount ?? 0);
+        if (netBalanceDecimal.lessThan(0)) {
+          const deficitAmt = Number(netBalanceDecimal.abs().toFixed(2));
+          return {
+            success: false,
+            statusCode: 409,
+            code: "REFUND_DEFICIT_DETECTED",
+            error: `Cannot approve payout: user wallet has a negative ledger deficit of ₹${deficitAmt} (likely from a referral refund clawback). Reject this PENDING request to offset the deficit.`,
           };
         }
 
