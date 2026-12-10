@@ -40,13 +40,16 @@ export async function GET(
       );
     }
 
+    const allowUnpublished =
+      entitlement.reason === "VERIFIED_PURCHASE" || userRole === "ADMIN";
+
     // 2. Locate eBook and protected chapters in PostgreSQL
     let dbEbook: any = null;
     try {
       dbEbook = await prisma.ebook.findFirst({
         where: {
           OR: [{ id }, { slug: id }],
-          active: true,
+          ...(allowUnpublished ? {} : { active: true }),
         },
         include: {
           category: true,
@@ -60,27 +63,33 @@ export async function GET(
     }
 
     if (dbEbook) {
-      return NextResponse.json({
-        success: true,
-        ebook: {
-          id: dbEbook.id,
-          title: dbEbook.title,
-          slug: dbEbook.slug,
-          description: dbEbook.description,
-          category: dbEbook.category
-            ? { id: dbEbook.category.id, name: dbEbook.category.name, slug: dbEbook.category.slug }
-            : null,
-          coverImage: dbEbook.coverImage,
-          // Phase 1 Controlled Launch: Web Reader only. Raw storage keys and downloadable PDFs are not exposed.
-          pdfUrl: null,
-          chapters: dbEbook.chapters.map((ch: any) => ({
-            id: ch.id,
-            title: ch.title,
-            order: ch.order,
-            content: ch.content || "",
-          })),
+      return NextResponse.json(
+        {
+          success: true,
+          ebook: {
+            id: dbEbook.id,
+            title: dbEbook.title,
+            slug: dbEbook.slug,
+            description: dbEbook.description,
+            category: dbEbook.category
+              ? { id: dbEbook.category.id, name: dbEbook.category.name, slug: dbEbook.category.slug }
+              : null,
+            coverImage: dbEbook.coverImage,
+            // Raw storage keys and permanent URLs are NEVER returned here; PDFs load via short-lived /pdf endpoint.
+            pdfUrl: null,
+            hasPdf: Boolean(dbEbook.fileKey),
+            fileName: dbEbook.fileName || null,
+            pages: dbEbook.pages || null,
+            chapters: dbEbook.chapters.map((ch: any) => ({
+              id: ch.id,
+              title: ch.title,
+              order: ch.order,
+              content: ch.content || "",
+            })),
+          },
         },
-      });
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     // 3. In non-production, check local dev-store

@@ -1,5 +1,16 @@
 import type { NextConfig } from "next";
 
+const publicStorageOrigin = (() => {
+  const raw =
+    process.env.STORAGE_PUBLIC_BASE_URL || process.env.R2_PUBLIC_BASE_URL || "";
+  if (!raw) return "";
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "";
+  }
+})();
+
 const securityHeaders = [
   {
     key: "X-Frame-Options",
@@ -29,8 +40,10 @@ const securityHeaders = [
       "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "img-src 'self' data: blob: https://images.unsplash.com https://*.razorpay.com",
-      "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com",
+      `img-src 'self' data: blob: https://images.unsplash.com https://*.razorpay.com https://*.r2.dev https://*.r2.cloudflarestorage.com${publicStorageOrigin ? ` ${publicStorageOrigin}` : ""}`,
+      "media-src 'self' blob: https://*.r2.cloudflarestorage.com",
+      "worker-src 'self' blob:",
+      `connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com https://*.r2.cloudflarestorage.com https://*.r2.dev${publicStorageOrigin ? ` ${publicStorageOrigin}` : ""}`,
       "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com",
       "frame-ancestors 'none'",
       "object-src 'none'",

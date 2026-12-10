@@ -40,13 +40,16 @@ export async function GET(
       );
     }
 
+    const allowUnpublished =
+      entitlement.reason === "VERIFIED_PURCHASE" || userRole === "ADMIN";
+
     // 2. Locate course and protected lessons in PostgreSQL
     let dbCourse: any = null;
     try {
       dbCourse = await prisma.course.findFirst({
         where: {
           OR: [{ id }, { slug: id }],
-          active: true,
+          ...(allowUnpublished ? {} : { active: true }),
         },
         include: {
           category: true,
@@ -73,30 +76,36 @@ export async function GET(
             })
           : [];
 
-      return NextResponse.json({
-        success: true,
-        course: {
-          id: dbCourse.id,
-          title: dbCourse.title,
-          slug: dbCourse.slug,
-          description: dbCourse.description,
-          category: dbCourse.category
-            ? { id: dbCourse.category.id, name: dbCourse.category.name, slug: dbCourse.category.slug }
-            : null,
-          thumbnail: dbCourse.thumbnail,
-          completedLessonIds: progressRows.map((p) => p.lessonId),
-          lessons: dbCourse.lessons.map((ls: any) => ({
-            id: ls.id,
-            title: ls.title,
-            duration: ls.duration || "15:00",
-            videoUrl: ls.videoUrl || null,
-            content: ls.content || "",
-            notes: ls.content || "",
-            order: ls.lessonOrder,
-            isFree: ls.isFree || false,
-          })),
+      return NextResponse.json(
+        {
+          success: true,
+          course: {
+            id: dbCourse.id,
+            title: dbCourse.title,
+            slug: dbCourse.slug,
+            description: dbCourse.description,
+            category: dbCourse.category
+              ? { id: dbCourse.category.id, name: dbCourse.category.name, slug: dbCourse.category.slug }
+              : null,
+            thumbnail: dbCourse.thumbnail,
+            completedLessonIds: progressRows.map((p) => p.lessonId),
+            lessons: dbCourse.lessons.map((ls: any) => ({
+              id: ls.id,
+              title: ls.title,
+              duration: ls.duration || "15:00",
+              // Never expose private storage keys; private videos stream via /lessons/[lessonId]/stream
+              videoUrl: ls.videoKey ? null : ls.videoUrl || null,
+              hasUploadedVideo: Boolean(ls.videoKey),
+              videoMimeType: ls.videoKey ? ls.videoMimeType || "video/mp4" : null,
+              content: ls.content || "",
+              notes: ls.content || "",
+              order: ls.lessonOrder,
+              isFree: ls.isFree || false,
+            })),
+          },
         },
-      });
+        { headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     // 3. In non-production, check local dev-store

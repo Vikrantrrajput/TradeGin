@@ -20,11 +20,16 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
+import { AdminMediaUploader } from "@/components/admin/AdminMediaUploader";
 
 interface CourseLessonItem {
   id: string;
   title: string;
   videoUrl: string;
+  videoKey?: string | null;
+  videoAssetId?: string | null;
+  videoFileName?: string | null;
+  videoSizeBytes?: number | null;
   duration: string;
   isFree: boolean;
   content: string;
@@ -70,6 +75,7 @@ export default function AdminCoursesPage() {
     price: "",
     category: "Technical Analysis",
     thumbnail: "",
+    thumbnailAssetId: "",
     duration: "8.5 hrs",
     featured: false,
     previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
@@ -79,6 +85,10 @@ export default function AdminCoursesPage() {
         id: "l-1",
         title: "1. Market Structure & Auction Theory Foundations",
         videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+        videoKey: "",
+        videoAssetId: "",
+        videoFileName: "",
+        videoSizeBytes: null,
         duration: "18:45",
         isFree: true,
         content: "Understanding buyers vs sellers interaction and the Point of Control (POC).",
@@ -181,6 +191,7 @@ export default function AdminCoursesPage() {
       price: "",
       category: categories[0] || "Technical Analysis",
       thumbnail: "",
+      thumbnailAssetId: "",
       duration: "8.5 hrs",
       featured: false,
       previewVideoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
@@ -190,6 +201,10 @@ export default function AdminCoursesPage() {
           id: "l-1",
           title: "1. Market Structure & Foundations",
           videoUrl: "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+          videoKey: "",
+          videoAssetId: "",
+          videoFileName: "",
+          videoSizeBytes: null,
           duration: "18:45",
           isFree: true,
           content: "Overview of auction market theory and order flow.",
@@ -213,17 +228,30 @@ export default function AdminCoursesPage() {
       price: String(cs.price),
       category: catName,
       thumbnail: cs.thumbnail || "",
+      thumbnailAssetId: "",
       duration: cs.duration || "8.5 hrs",
       featured: cs.featured || false,
       previewVideoUrl: cs.previewVideoUrl || "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
       resourcesPdfUrl: cs.resourcesPdfUrl || "",
       lessons: cs.lessons && cs.lessons.length > 0
-        ? cs.lessons
+        ? cs.lessons.map((l) => ({
+            ...l,
+            videoUrl: l.videoUrl || "",
+            videoKey: l.videoKey || "",
+            videoAssetId: "",
+            videoFileName: l.videoFileName || "",
+            videoSizeBytes: l.videoSizeBytes ?? null,
+            content: l.content || "",
+          }))
         : [
             {
               id: "l-1",
               title: "1. Foundations of Technical Analysis",
               videoUrl: cs.previewVideoUrl || "https://www.youtube-nocookie.com/embed/kY1yq9UaD0I",
+              videoKey: "",
+              videoAssetId: "",
+              videoFileName: "",
+              videoSizeBytes: null,
               duration: "20:00",
               isFree: true,
               content: "Core curriculum concepts and risk guidelines.",
@@ -243,6 +271,10 @@ export default function AdminCoursesPage() {
           id: `l-${Date.now()}`,
           title: `${nextOrder}. `,
           videoUrl: formData.previewVideoUrl || "",
+          videoKey: "",
+          videoAssetId: "",
+          videoFileName: "",
+          videoSizeBytes: null,
           duration: "20:00",
           isFree: false,
           content: "",
@@ -302,6 +334,7 @@ export default function AdminCoursesPage() {
         price: priceNum,
         category: formData.category,
         thumbnail: formData.thumbnail.trim() || null,
+        thumbnailAssetId: formData.thumbnailAssetId || null,
         previewVideoUrl: formData.previewVideoUrl.trim() || null,
         resourcesPdfUrl: formData.resourcesPdfUrl.trim() || null,
         featured: formData.featured,
@@ -310,6 +343,9 @@ export default function AdminCoursesPage() {
         lessons: formData.lessons.map((l) => ({
           title: l.title.trim(),
           videoUrl: l.videoUrl.trim() || null,
+          videoKey: l.videoKey || null,
+          videoAssetId: l.videoAssetId || null,
+          videoFileName: l.videoFileName || null,
           duration: l.duration.trim() || "15:00",
           isFree: l.isFree,
           content: l.content.trim() || "",
@@ -667,18 +703,30 @@ export default function AdminCoursesPage() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Course Thumbnail URL
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://images.unsplash.com/photo-..."
-                      value={formData.thumbnail}
-                      onChange={(e) => setFormData({ ...formData, thumbnail: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
+                  <AdminMediaUploader
+                    purpose="COURSE_THUMBNAIL"
+                    label="Course Thumbnail"
+                    accept="image/jpeg,image/png,image/webp"
+                    maxSizeMb={5}
+                    productId={editingId}
+                    currentValue={formData.thumbnail}
+                    urlPlaceholder="https://images.unsplash.com/photo-..."
+                    helperText="JPEG, PNG, or WebP up to 5 MB."
+                    accentColor="indigo"
+                    onUploaded={(meta) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        thumbnail: meta.publicUrl || meta.objectKey || "",
+                        thumbnailAssetId: meta.assetId || "",
+                      }))
+                    }
+                    onUrlChange={(url) =>
+                      setFormData((prev) => ({ ...prev, thumbnail: url, thumbnailAssetId: "" }))
+                    }
+                    onClear={() =>
+                      setFormData((prev) => ({ ...prev, thumbnail: "", thumbnailAssetId: "" }))
+                    }
+                  />
 
                   <div className="flex items-center gap-2 pt-1">
                     <input
@@ -800,23 +848,78 @@ export default function AdminCoursesPage() {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <div className="sm:col-span-2">
-                            <input
-                              type="url"
-                              placeholder="Video URL (YouTube embed or MP4)"
-                              value={ls.videoUrl}
-                              onChange={(e) => handleLessonChange(ls.id, "videoUrl", e.target.value)}
-                              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono"
-                            />
-                          </div>
+                        <div className="space-y-2">
+                          <AdminMediaUploader
+                            purpose="COURSE_VIDEO"
+                            label={`Lesson ${idx + 1} Video`}
+                            accept="video/mp4,video/webm,video/quicktime"
+                            maxSizeMb={500}
+                            productId={editingId}
+                            currentValue={ls.videoKey || ls.videoUrl}
+                            currentFileName={ls.videoFileName}
+                            currentSizeBytes={ls.videoSizeBytes}
+                            urlPlaceholder="Video URL (YouTube embed or Vimeo)"
+                            helperText="Private MP4/WebM/MOV up to 500 MB (streamed only to enrolled students via short-lived signed URL)."
+                            accentColor="indigo"
+                            onUploaded={(meta) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                lessons: prev.lessons.map((item) =>
+                                  item.id === ls.id
+                                    ? {
+                                        ...item,
+                                        videoKey: meta.objectKey || "",
+                                        videoAssetId: meta.assetId || "",
+                                        videoFileName: meta.fileName || "",
+                                        videoSizeBytes: meta.sizeBytes ?? null,
+                                        videoUrl: "",
+                                      }
+                                    : item
+                                ),
+                              }))
+                            }
+                            onUrlChange={(url) =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                lessons: prev.lessons.map((item) =>
+                                  item.id === ls.id
+                                    ? {
+                                        ...item,
+                                        videoUrl: url,
+                                        videoKey: "",
+                                        videoAssetId: "",
+                                        videoFileName: "",
+                                        videoSizeBytes: null,
+                                      }
+                                    : item
+                                ),
+                              }))
+                            }
+                            onClear={() =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                lessons: prev.lessons.map((item) =>
+                                  item.id === ls.id
+                                    ? {
+                                        ...item,
+                                        videoUrl: "",
+                                        videoKey: "",
+                                        videoAssetId: "",
+                                        videoFileName: "",
+                                        videoSizeBytes: null,
+                                      }
+                                    : item
+                                ),
+                              }))
+                            }
+                          />
                           <div>
                             <input
                               type="text"
                               placeholder="Duration (e.g. 22:30)"
                               value={ls.duration}
                               onChange={(e) => handleLessonChange(ls.id, "duration", e.target.value)}
-                              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+                              className="w-full sm:w-48 px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
                             />
                           </div>
                         </div>

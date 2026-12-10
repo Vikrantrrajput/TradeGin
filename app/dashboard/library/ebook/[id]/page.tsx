@@ -14,8 +14,11 @@ import {
   Lightbulb,
   Lock,
   Loader2,
+  FileText,
+  BookOpen,
 } from "lucide-react";
 import { ContentProtectionShield } from "@/components/security/ContentProtectionShield";
+import { ProtectedPdfViewer } from "@/components/reader/ProtectedPdfViewer";
 
 interface Chapter {
   id: string;
@@ -36,7 +39,8 @@ export default function EbookReaderPage() {
   const [isEntitled, setIsEntitled] = useState<boolean | null>(null);
   const [ebookTitle, setEbookTitle] = useState("Trading Educational eBook");
   const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [hasPdf, setHasPdf] = useState(false);
+  const [viewMode, setViewMode] = useState<"pdf" | "chapters">("chapters");
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -59,7 +63,7 @@ export default function EbookReaderPage() {
         if (res.status === 403 || !res.ok) {
           setIsEntitled(false);
           setChapters([]);
-          setPdfUrl(null);
+          setHasPdf(false);
           return;
         }
 
@@ -67,12 +71,15 @@ export default function EbookReaderPage() {
         if (data.success && data.ebook) {
           setIsEntitled(true);
           setEbookTitle(data.ebook.title || "Trading Educational eBook");
-          setChapters(data.ebook.chapters || []);
-          setPdfUrl(data.ebook.pdfUrl || null);
+          const loadedChapters = data.ebook.chapters || [];
+          const pdfAvailable = Boolean(data.ebook.hasPdf);
+          setChapters(loadedChapters);
+          setHasPdf(pdfAvailable);
+          setViewMode(pdfAvailable ? "pdf" : "chapters");
         } else {
           setIsEntitled(false);
           setChapters([]);
-          setPdfUrl(null);
+          setHasPdf(false);
         }
       } catch (err) {
         console.error("Failed to load protected eBook content:", err);
@@ -235,8 +242,37 @@ export default function EbookReaderPage() {
           )}
 
           {/* Main Reading Area */}
-          <main className="flex-1 max-w-3xl mx-auto p-6 sm:p-12 lg:p-16">
-            {!chapter ? (
+          <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-8 lg:p-12">
+            {hasPdf && chapters.length > 0 && (
+              <div className="mb-6 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("pdf")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
+                    viewMode === "pdf"
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" /> Protected PDF Edition
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("chapters")}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
+                    viewMode === "chapters"
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" /> Interactive Chapters ({chapters.length})
+                </button>
+              </div>
+            )}
+
+            {hasPdf && viewMode === "pdf" ? (
+              <ProtectedPdfViewer ebookId={ebookId} ebookTitle={ebookTitle} />
+            ) : !chapter ? (
               <div className="text-center py-24 text-slate-400">
                 <p className="text-sm">No chapters published for this eBook yet.</p>
               </div>

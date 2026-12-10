@@ -1,26 +1,29 @@
 # TradeGin V2 — Client Handover & Operations Package
 
-**Delivery Target:** 10 December 2026 — 6:00 PM IST  
-**Production Website:** https://tradegin.netlify.app  
+**Delivery Date:** 9–10 December 2026  
+**Live Production Website:** https://tradegin.netlify.app  
+**Deployed Production Commit (`master`):** `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d` (Netlify Deploy ID: `6b199d35dbfa5a30054d749a` — `ready`)  
 **Client ADMIN Console:** https://tradegin.netlify.app/admin *(sign in first at https://tradegin.netlify.app/login)*  
-**Staging UAT Environment:** https://staging--tradegin.netlify.app *(separate database & Razorpay TEST credentials)*
+**Staging UAT Environment:** https://staging--tradegin.netlify.app *(separate database `ep-wandering-wildflower-az92prx9`, Razorpay TEST credentials, `withdrawals_enabled="true"`)*
 
 ---
 
 ## 1. First-Time Production ADMIN Setup & Password Change
 
-1. Once production deployment is authorized and live on https://tradegin.netlify.app:
-   - Sign up using your owner email (`omkarshihare942@gmail.com`) at https://tradegin.netlify.app/signup with your chosen strong password.
-   - Do **not** share or commit that password anywhere.
-   - Your technical operator will run the one-time promotion CLI against the production database:
+1. **Current Production Account State (`ep-wispy-mouse-aoy7hklb`):**
+   - Contains `2` pre-existing non-financial `USER` accounts (`testuser@gmail.com`, `tasktrader11@gmail.com`), preserved untouched (`0` purchases, `0` withdrawals, `0` catalog items).
+   - `omkarshihare942@gmail.com` does **not yet exist** in Production and **must not** be confused with `mkarshihare942@gmail.com`.
+2. **Owner Registration & One-Time Promotion:**
+   - Sign up using **exact email `omkarshihare942@gmail.com`** at https://tradegin.netlify.app/signup with your chosen strong password (`>= 12` chars recommended). Do **not** share or commit that password anywhere.
+   - Notify your technical operator once signup completes so they can run the audited promotion CLI against Production:
      ```powershell
      $env:ADMIN_EMAIL="omkarshihare942@gmail.com"
      tsx scripts/bootstrap-admin.ts --env=.env.production.local --promote-existing --confirm-email=omkarshihare942@gmail.com --execute
      ```
    - Log out and sign back in at https://tradegin.netlify.app/login — you will land directly on `/admin`.
-2. **Changing Your Password Anytime:**
+3. **Changing Your Password Anytime (Authenticated Self-Service):**
    - Open https://tradegin.netlify.app/dashboard/profile (reachable via the sidebar link **Student Dashboard** -> **Profile Settings**).
-   - Enter your current password and new password; the server verifies your current bcrypt hash before saving the new password.
+   - Enter your current password and new password; the server verifies your current bcrypt hash (`PATCH /api/user/profile`) before saving. *(Note: Public self-service forgot-password email recovery via Resend is deferred cleanly; see Section 5.)*
 
 ---
 
@@ -51,12 +54,16 @@
 
 ## 3. Orders, Refunds & Razorpay Operations Checklist
 
-- **Order Review (`/admin/orders`):** View every order (`PAID`, `PENDING`, `FAILED`, `REFUNDED`, `PARTIALLY_REFUNDED`), discount coupon applied, and Razorpay `orderId` / `paymentId`.
+- **Order Review & Purchases/Entitlements (`/admin/orders` & Customer `/dashboard/library`):**
+  - Purchases start `PENDING` on `/api/checkout/razorpay/create-order` (prices and coupon discounts calculated authoritatively on the server) and unlock library/course content **only** after HMAC-SHA256 verification (`/api/checkout/razorpay/verify`) or signed webhook confirmation (`/api/webhooks/razorpay`) transitions status to `PAID`.
+- **Investigating Duplicate Payment Concerns & Accessing Financial Audit Records:**
+  - Every Razorpay `razorpayPaymentId` is uniquely indexed on `Purchase`, every webhook delivery is fenced inside `WebhookEvent` (`provider` + `eventId` lease), and every refund/dispute is deduplicated by `RefundRecord.razorpayRefundId`.
+  - Check **Admin -> Orders** (`/admin/orders`) for gateway `orderId`/`paymentId`, **Admin -> Referrals** (`/admin/referrals`), the **Audit (`N`)** history drawer on every row in `/admin/withdrawals`, or inspect `AuditLog`, `WebhookEvent`, `RefundRecord`, and `EarningsLedger` directly in Neon (`ep-wispy-mouse-aoy7hklb`).
 - **Issuing Refunds (Operational SOP):**
   - TradeGin does **not** trigger automated gateway refunds or bank payouts directly from the admin UI.
   - To refund an eligible customer order (per `/refund-policy`), issue the refund in your **Razorpay LIVE Dashboard**, ensuring Razorpay sends the `refund.processed` webhook to `https://tradegin.netlify.app/api/webhooks/razorpay`. TradeGin automatically updates the purchase refund state and reverses any credited referral commission cleanly on webhook delivery.
-- **Razorpay Pre-Flight Checklist Before Accepting Real Customer Payments:**
-  1. Confirm Netlify `production` environment variables (`RAZORPAY_KEY_ID`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`) hold **LIVE** (`rzp_live_...`) keys from your active KYC-verified Razorpay account (Netlify CLI masks secret values, so confirm directly in Netlify Dashboard + Razorpay LIVE Dashboard).
+- **Razorpay LIVE Verification Status (`LIVE PAYMENTS NOT VERIFIED — COMMERCIAL LAUNCH BLOCKED`):**
+  1. Netlify `production` variables `RAZORPAY_KEY_ID`, `NEXT_PUBLIC_RAZORPAY_KEY_ID` (both matching `****************jQ5W`), `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` are present (CLI-masked), and tampered webhook HMACs fail closed (`400`) on `https://tradegin.netlify.app/api/webhooks/razorpay`. Because Netlify CLI masks key prefixes, **confirm in Netlify & Razorpay Dashboards** that both keys belong to your KYC-verified **LIVE (`rzp_live_...`)** account.
   2. Confirm Razorpay **LIVE Webhook** points to `https://tradegin.netlify.app/api/webhooks/razorpay` with events `payment.captured`, `order.paid`, `payment.failed`, `refund.processed`, `payment.dispute.created`, `payment.dispute.lost`, `payment.dispute.won`, and `payment.dispute.closed` enabled and its signing secret matching `RAZORPAY_WEBHOOK_SECRET`.
   3. Complete one controlled low-value LIVE purchase (`₹10`–`₹100`) on an owner-published product and verify order reconciliation + library unlock before public promotion.
 
@@ -74,7 +81,7 @@
   - Note: Any buyer full refund or lost chargeback writes a negative `CREDIT_REVERSAL` entry. If that pushes a referrer's ledger negative (`Refund Deficit`), withdrawals stay locked (`₹0` withdrawable) until future commissions offset the deficit.
 
 ### B. Customer Request & Admin Manual Settlement Workflow (`/admin/withdrawals`)
-1. **Default Safety State (`withdrawals_enabled = false`):** Launch state keeps withdrawals **disabled** (`Withdrawals coming soon. Stay tuned!` in `/dashboard/withdrawals` and HTTP `403 WITHDRAWALS_COMING_SOON` on `POST /api/withdrawals`). Enable **Withdrawals** in `/admin/settings` only when ready to operate manual payouts.
+1. **Production State (`withdrawals_enabled` Disabled Pending ADMIN Onboarding):** In Production (`ep-wispy-mouse-aoy7hklb`), `PlatformSetting` is intentionally empty so `withdrawals_enabled` fails closed (`false`) until your permanent `ADMIN` account (`omkarshihare942@gmail.com`) is registered, promoted, verified in `/admin`, and you explicitly toggle **Withdrawals Enabled = ON** in `/admin/settings`. (Staging has `withdrawals_enabled="true"` verified in UAT.) There are no automated or instant bank transfers.
 2. **Customer Request:** Eligible customers enter an amount (`>= minWithdrawalAmount`, up to `₹1,00,000`, `<= Available Balance`) and UPI handle (`user@bank`). Submitting acquires an exclusive database row lock on the user, creates one `PENDING` request, and atomically writes a negative `DEBIT` ledger reservation (one active request per user; duplicate/concurrent requests are rejected).
 3. **Admin Review (`/admin/withdrawals`):** Open the queue and verify:
    - The `Self-Locked` badge (admins **cannot** approve, reject, or pay their own withdrawal requests).
@@ -95,13 +102,14 @@
 
 ---
 
-## 5. Password Recovery & Support Configuration
+## 5. Deferred Password Recovery & Support / Legal Pages
 
-- **Password Recovery (`/forgot-password` & `/reset-password`):**
-  - Currently returns fail-closed HTTP `503` (`EMAIL_PROVIDER_NOT_CONFIGURED`) because transactional email is not configured yet.
-  - **Required to Enable:** Create a Resend account, verify your sending domain (e.g., `mail.tradegin.in`), and add `RESEND_API_KEY` + `RESEND_FROM_EMAIL` in Netlify environment variables for both `production` and `branch:staging`, then redeploy and run an end-to-end reset email test.
-- **Support Settings (`/admin/settings`):**
-  - Update `support_email` (currently blank; `/refund-policy` references `support@tradegin.in`), `support_phone`, and `business_info`. Public contact form submissions (`/contact`) are persisted in `AuditLog` (`PUBLIC_CONTACT_INQUIRY`).
+- **Deferred Self-Service Password Recovery (`/forgot-password` & `/reset-password`):**
+  - Public email password reset via Resend is explicitly **deferred** for this handover (no insecure bypass exists; code & `18/18` unit tests are in place). Authenticated users change passwords safely anytime in `/dashboard/profile`.
+  - When ready to activate reset emails later, confirm your Resend API key & verified sending domain (`mail.tradegin.in`) in Netlify environment settings (`RESEND_API_KEY`, `RESEND_FROM_EMAIL`) and run one live reset-link test.
+- **Support Settings & Legal/Policy Review (`/contact`, `/privacy`, `/terms`, `/refund-policy`):**
+  - Update `support_email` and `support_phone` in **Admin -> Settings** (`/admin/settings`). `/contact` persists inquiries to `AuditLog` (`PUBLIC_CONTACT_INQUIRY`).
+  - Legal pages are live and preserved for site credibility and future Google AdSense review (their presence alone does not guarantee AdSense approval). Before commercial launch, review two hardcoded references in code/copy: `support@tradegin.in` on `/refund-policy` and `Hyderabad, Telangana` jurisdiction in `/terms`.
 
 ---
 
@@ -124,17 +132,17 @@
 
 | Area | Status | Evidence & Notes |
 | --- | --- | --- |
-| **Production Website (`master` deploy)** | **PENDING OWNER ACTION** | Staging `fb728d66` ready & verified (`42/42` smoke); `master` merge/deploy awaits owner approval |
-| **ADMIN Authentication** | **VERIFIED** *(Staging)* / **PENDING OWNER ACTION** *(Prod)* | Staging `omkarshihare942@gmail.com` logged in as `ADMIN`; Edge split auth `21/21`, password change verified (`PATCH /api/user/profile`) |
-| **Catalog CRUD (`/admin`)** | **VERIFIED** *(Isolated E2E + UI)* | `36/36` HTTP E2E + `23/23` Admin/Dashboard UI route checks passed |
-| **Product Publishing** | **VERIFIED** *(Staging)* | `[TEST] Price Action Starter Kit (₹10)` published & verified live; production holds `0` commercial items (client populates post-handover) |
+| **Production Website (`master` deploy)** | **VERIFIED** | Commit `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d` deployed via Netlify `6b199d35dbfa5a30054d749a` (`ready`); `31/31` live HTTPS smoke checks passed |
+| **ADMIN Authentication** | **VERIFIED** *(Staging)* / **PENDING OWNER SIGNUP** *(Prod)* | Production `omkarshihare942@gmail.com` does not exist yet — client must sign up at `/signup` before CLI promotion; Edge split auth `21/21` passed |
+| **Catalog CRUD (`/admin`)** | **VERIFIED** *(Isolated E2E + UI)* | `37/37` HTTP E2E + `23/23` Admin/Dashboard UI route checks passed; production starts cleanly with `0` catalog items |
+| **Product Publishing** | **VERIFIED** *(Staging)* / **CLIENT TASK** *(Prod)* | Production `/api/ebooks` & `/api/courses` return `[]` (`200`, `0` test leaks); owner creates commercial catalog post-onboarding |
 | **Customer Checkout** | **VERIFIED** *(Staging TEST)* | Server pricing, coupons, `100%` coupon checkout, and `[TEST]` hosted Razorpay flow (`order_UA0fWSxBlnS6C3` / `pay_UA0mmRbExBWbVl`) reconciled |
-| **LIVE Razorpay Payment** | **PENDING OWNER ACTION** | Netlify `production` keys & secrets present (masked by CLI); LIVE key prefix, webhook registration & 1 controlled LIVE transaction require owner verification |
+| **LIVE Razorpay Payment** | **BLOCKED (NOT VERIFIED)** | Netlify `production` keys & webhook secret present (CLI-masked `****************jQ5W`); `rzp_live_` prefix, webhook `payment.dispute.*` registration & 1 controlled LIVE transaction require owner verification |
 | **Purchase Fulfillment & Chargebacks** | **VERIFIED** | Webhook `payment.captured`, `order.paid`, `refund.processed`, & `payment.dispute.lost` idempotently reconciled (`79/79` payment + `37/37` Neon DB integration) |
-| **Referrals & Manual Withdrawals** | **VERIFIED** *(Default Safe-Off)* | `29/29` Withdrawal Security + `14/14` Phase 2 Concurrency/Deficit/Reconciliation checks passed; `withdrawals_enabled` defaults `false` until admin toggles ON |
+| **Referrals & Manual Withdrawals** | **VERIFIED** *(Staging Active / Prod Paused)* | `29/29` Withdrawal Security + `14/14` Concurrency/Deficit/Reconciliation checks passed; Staging `withdrawals_enabled="true"`; Production kept safe-off until ADMIN verification & owner toggle |
 | **Protected Content** | **VERIFIED** | Web Reader `pdfUrl: null`, course lessons & progress gated (`403` unpurchased/outsider, `200` paid owner) |
 | **Orders** | **VERIFIED** | Buyer `/dashboard/orders` isolated & Admin `/admin/orders` verified (`200`) |
-| **Security** | **VERIFIED** | `0` npm vulnerabilities (`next@16.5.1`), `no-store` private APIs, CSP/XFO headers, archived JWT invalidation, `6/6` migration parity, production backup restore verified |
-| **Password Recovery** | **BLOCKED** *(Config)* | Code & token lifecycle tested (`18/18` unit tests); live `/api/auth/forgot-password` returns fail-closed `503` until `RESEND_API_KEY` + `RESEND_FROM_EMAIL` are supplied |
-| **Support Configuration** | **PENDING OWNER ACTION** | `/contact` form persists to `AuditLog` (`200`); `support_email` & `support_phone` in `/admin/settings` and helpline display await owner values |
-| **Client Documentation** | **VERIFIED** | Complete handover package, withdrawal SOP, catalog checklist, and release/rollback runbook delivered in `handover/` |
+| **Security & Backups** | **VERIFIED** | `0` npm vulnerabilities, `no-store` private APIs, CSP/XFO headers, archived JWT invalidation, `6/6` migration parity, fresh pre-deploy backup (`production-pre-reset-2026-12-09T18-20-17-791Z.json`) restore-verified (`2` prod users preserved) |
+| **Password Recovery** | **DEFERRED** | Code & token lifecycle tested (`18/18` unit tests); self-service email reset deferred cleanly while authenticated `/dashboard/profile` password change works |
+| **Support & Legal Pages** | **VERIFIED** *(Review Items)* | `/contact`, `/privacy`, `/terms`, `/refund-policy` live (`200`); owner to configure `support_email`/`support_phone` in `/admin/settings` and verify `/refund-policy` email & `/terms` jurisdiction |
+| **Client Documentation** | **VERIFIED** | Complete handover package, withdrawal SOP, catalog checklist, and release/rollback runbook finalized in `handover/` |

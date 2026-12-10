@@ -1,18 +1,18 @@
 # TradeGin V2 — Final Production Release Candidate Runbook
 
 **Deadline:** 10 December 2026, 6:00 PM IST  
-**Production Target:** https://tradegin.netlify.app (`master` branch / Neon host `ep-wispy-mouse-aoy7hklb`)  
-**Current Verified Staging URL:** https://staging--tradegin.netlify.app (`staging` branch / Neon host `ep-wandering-wildflower-az92prx9`)
+**Deployed Production URL:** https://tradegin.netlify.app (`master` @ `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d` / Neon host `ep-wispy-mouse-aoy7hklb`)  
+**Verified Staging URL:** https://staging--tradegin.netlify.app (`staging` @ `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d` / Neon host `ep-wandering-wildflower-az92prx9`)
 
 ---
 
-## 1. Release Candidate Identification & Diff Summary
+## 1. Deployed Release Identification & Diff Summary
 
-- **Verified Code Release Commit (Staging):** `14eb7965bcb98ae2335bd19b31db78abf9329e3d` (`staging` merge of `fix/production-finalization-hardening` `8af07f2`)
-- **Current Production (`master`) Commit:** `b6c75f893c43ae9295c1162702c1d872d224f41f` (`b6c75f8`)
-- **Production Netlify Deploy (Active Baseline):** `6ae740d456127a90fa53a29b`
-- **Schema / Migration Diff (`master..staging -- prisma/`):** Empty (`0` schema differences; both staging and production already report `6 migrations found — Database schema is up to date!`)
-- **Secret Scan (`git diff master..staging`):** `0` leaked keys, secrets, or database credentials found.
+- **Deployed Production & Staging Commit (`master` fast-forwarded cleanly):** `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d`
+- **Production Netlify Deploy (Active LIVE):** `6b199d35dbfa5a30054d749a` (`state: ready`)
+- **Rollback Baseline Commit (`master` prior):** `b6c75f893c43ae9295c1162702c1d872d224f41f` (Netlify Deploy ID: `6ae740d456127a90fa53a29b`)
+- **Schema / Migration Diff (`b6c75f8..1f32625 -- prisma/`):** Empty (`0` schema changes; `6/6` applied migrations on Production `ep-wispy-mouse-aoy7hklb` confirmed compatible)
+- **Secret Scan (`git diff b6c75f8..1f32625`):** `0` leaked keys, secrets, or database credentials found.
 
 ---
 
@@ -25,13 +25,12 @@
   - Targeted ESLint on all modified/new auth, middleware, referral & test files: Passed (`0` errors, `0` warnings; pre-existing repo lint debt documented separately without compiler/runtime blockers)
 - **Automated Suites (Isolated Production Build `next start` + Disposable Neon `ep-old-waterfall-azz1r93i`):**
   - `scripts/test-login-middleware-regression.ts`: `21/21` passed
-  - `scripts/test-e2e-marketplace-admin.ts`: `33/33` passed
-  - `scripts/run-integration-tests.ps1`: `35/35` passed (`7` Priority 1 + `16` Phase 1 + `12` Phase 2 Hardening)
-  - Logout, coupon validation, contact validation & all 19 Admin/Dashboard SSR UI routes: `23/23` passed
-  - Security & unit suites: `test-admin-access.ts` (`15/15`), `test-withdrawals-security.ts` (`26/26`), `test-razorpay-fulfillment.ts` (`77/77`), `test-fulfillment-resilience-regression.ts` (`9/9`), `test-production-hardening-regression.ts` (`23/23`), `test-password-reset.ts` (`18/18`), `test-demo-reset-dryrun.ts` (`8/8`)
-- **Live Staging Verification (`https://staging--tradegin.netlify.app`):**
-  - `42/42` HTTP smoke tests passed (public routes, security headers, `[TEST] Price Action Starter Kit (₹10)` live without content leak, missing-product `404`s, unauthenticated `/admin` & `/dashboard` `307 -> /login`, private API `401 + no-store`, invalid webhook HMAC `400`).
-  - Owner account `omkarshihare942@gmail.com` (`cmxg46nn00001l309n99o3bmy`) promoted cleanly to `ADMIN` on Staging only with `withdrawals_enabled = "false"`.
+  - `scripts/test-e2e-marketplace-admin.ts`: `37/37` passed (covers enabled/disabled withdrawal lifecycle & negative settings rejection)
+  - `scripts/run-integration-tests.ps1`: `37/37` passed (`7` Priority 1 + `16` Phase 1 + `14` Phase 2 Hardening including refund-while-pending deficit guard & chargeback revocation)
+  - Security & unit suites: `test-admin-access.ts` (`15/15`), `test-withdrawals-security.ts` (`29/29`), `test-razorpay-fulfillment.ts` (`79/79`, run on fulfillment/webhook edits before final UI/doc commit), `test-fulfillment-resilience-regression.ts` (`9/9`), `test-production-hardening-regression.ts` (`23/23`), `test-password-reset.ts` (`18/18` offline lifecycle), `test-demo-reset-dryrun.ts` (`8/8`)
+- **Live Production Verification (`https://tradegin.netlify.app`):**
+  - `31/31` HTTPS smoke checks passed (`200` on public/catalog/legal/CSRF routes with `CSP` & `XFO: DENY`, `307` on protected dashboards, `401` on all private APIs, `400` on invalid webhook HMAC, `[]` empty public catalog with zero staging test leakage).
+  - Pre-deployment production backup `backups/production-pre-reset-2026-12-09T18-20-17-791Z.json` (SHA-256 `b48ca624330d78da69b2fe66817319c8d1aa2d5649ea46dcd1fb0f1d434d817f`) restore-verified (`restoreVerified: true`, `2` production `USER` rows preserved untouched).
 
 ---
 
@@ -39,12 +38,12 @@
 
 | Gate | Status | Notes |
 | --- | --- | --- |
-| Server-side product price & coupon lookup | GO | Verified in `create-order` (`33/33` E2E + `35/35` DB integration) |
+| Server-side product price & coupon lookup | GO | Verified in `create-order` (`37/37` E2E + `37/37` DB integration) |
 | HMAC-SHA256 `/api/checkout/razorpay/verify` | GO | Constant-time compare, rejects tampered signatures (`400`) & `simulated: true` (`403`) |
-| Webhook signature + `WebhookEvent` lease idempotency | GO | Rejects invalid HMAC (`400`); concurrent/duplicate deliveries grant strictly 1 purchase & 1 commission |
-| Production LIVE Razorpay env vars in Netlify | GO (Metadata Present) | `RAZORPAY_KEY_ID`, `NEXT_PUBLIC_RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` present in `production` context |
-| Hosted Razorpay TEST Checkout interactive UAT (`pay_...`) | **PENDING OWNER** | Must complete once on https://staging--tradegin.netlify.app/ebooks/test-price-action-10 |
-| Withdrawals safe-off toggle (`withdrawals_enabled`) | **GO (KEEP FALSE)** | Remain `false` in production until manual payout SOP & tax/KYC compliance are approved |
+| Webhook signature + `WebhookEvent` lease idempotency + chargebacks | GO | Rejects invalid HMAC (`400`); concurrent/duplicate deliveries grant strictly 1 purchase & 1 commission; `payment.dispute.lost` revokes access & reverses referral |
+| Production LIVE Razorpay env vars in Netlify | **BLOCKED (UNVERIFIED PREFIX)** | `RAZORPAY_KEY_ID`, `NEXT_PUBLIC_RAZORPAY_KEY_ID` (`****************jQ5W`), `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` present in `production` context; owner must confirm `rzp_live_` prefix & webhook `payment.dispute.*` subscription + 1 controlled LIVE test |
+| Hosted Razorpay TEST Checkout interactive UAT (`pay_...`) | GO | Verified on Staging `order_UA0fWSxBlnS6C3` / `pay_UA0mmRbExBWbVl` |
+| Withdrawals safe-off toggle (`withdrawals_enabled`) | **PAUSED (SAFE-OFF)** | Production kept disabled until `omkarshihare942@gmail.com` signs up, is promoted `ADMIN`, and verifies `/admin` operations |
 
 ---
 
@@ -75,41 +74,8 @@ git push origin master
 
 ---
 
-## 5. Production ADMIN Onboarding & Catalog Publication Plan
+## 5. Executed Backup, Deployment & Pending Owner Actions
 
-1. **Review Existing Production Accounts (`ep-wispy-mouse-aoy7hklb`):**
-   - Production currently contains `2` pre-existing `USER` accounts (`0` admins, `0` financial rows). Decide whether to keep or archive/remove them separately before go-live (never auto-deleted without explicit owner instruction).
-2. **Owner Production Registration & ADMIN Promotion:**
-   - Owner manually registers `omkarshihare942@gmail.com` at https://tradegin.netlify.app/signup.
-   - Owner verifies login and authorizes one-time promotion:
-```powershell
-$env:ADMIN_EMAIL="omkarshihare942@gmail.com"
-tsx scripts/bootstrap-admin.ts --env=.env.production.local --promote-existing --confirm-email=omkarshihare942@gmail.com --execute
-```
-   - Owner signs out and signs back in at https://tradegin.netlify.app/login to open `/admin`.
-   - Verify `withdrawals_enabled` remains `"false"`.
-3. **Real Commercial Catalog Publication (`/admin`):**
-   - Follow [OWNER_CATALOG_AND_LAUNCH_CHECKLIST.md](./OWNER_CATALOG_AND_LAUNCH_CHECKLIST.md) to create and publish real Categories, eBooks (chapters for protected Web Reader), Courses (lessons + protected video URLs), optional Strategies/Articles/Coupons, and update `support_email` and `support_phone` under `/admin/settings`.
-   - **Never** publish `[TEST]` products or `Test Staging Category` to Production.
-4. **Post-Deploy Production Smoke Tests (Read-Only / Non-Destructive):**
-   - Verify `GET /`, `/ebooks`, `/courses`, `/categories`, `/login`, `/signup`, `/privacy`, `/terms`, `/refund-policy` -> HTTP `200` with security headers.
-   - Verify unauthenticated `GET /admin` & `/dashboard` -> `307 -> /login`; private APIs -> `401 + Cache-Control: no-store`.
-   - Verify `POST /api/webhooks/razorpay` with invalid signature -> `400`.
-   - Verify `POST /api/withdrawals` -> `403` disabled.
-   - Verify owner's `ADMIN` session accesses `/admin`, and published catalog items appear on `/ebooks` / `/courses` without leaking chapter text or lesson video URLs.
-
----
-
-## 6. Consolidated Owner Action & Approval Checklist
-
-1. **On Staging Now (No Developer Wait Required):**
-   - Sign out & sign back in at https://staging--tradegin.netlify.app/login with `omkarshihare942@gmail.com` to confirm your `/admin` console access.
-   - Complete one ₹10 Razorpay **TEST** checkout at https://staging--tradegin.netlify.app/ebooks/test-price-action-10 and confirm library access + `PAID` order status; report the outcome (or any failure) and remove/unpublish the `[TEST]` item afterward.
-2. **External Configuration Decision:**
-   - Supply `RESEND_API_KEY` + verified sender domain in Netlify if self-service password-reset emails must work at launch (otherwise `/api/auth/forgot-password` safely fails closed `503`).
-   - Confirm commercial `support_email` and `support_phone` values for `/admin/settings` and contact page.
-3. **Explicit Authorizations Needed for Production Launch:**
-   - Approve running production DB snapshot backup (`ep-wispy-mouse-aoy7hklb`).
-   - Decide disposition of the `2` existing non-financial `USER` accounts on production.
-   - Authorize merging `staging` into `master` and deploying https://tradegin.netlify.app.
-   - After registering `omkarshihare942@gmail.com` on production, authorize promoting it to `ADMIN` via `bootstrap-admin.ts`.
+1. **Completed:** Fresh production backup `backups/production-pre-reset-2026-12-09T18-20-17-791Z.json` (SHA-256 `b48ca624330d78da69b2fe66817319c8d1aa2d5649ea46dcd1fb0f1d434d817f`, `restoreVerified: true`), exact `master` fast-forward to `1f32625ac230ff8c0953fe2b52f3127eb3efcd3d`, Netlify production deploy `6b199d35dbfa5a30054d749a` (`ready`), `2` existing production `USER` records (`testuser@gmail.com`, `tasktrader11@gmail.com`) preserved untouched, `31/31` HTTPS smoke checks passed.
+2. **Pending Owner Registration & Promotion:** Register `omkarshihare942@gmail.com` at https://tradegin.netlify.app/signup, confirm ownership, and authorize running `bootstrap-admin.ts --env=.env.production.local --promote-existing --confirm-email=omkarshihare942@gmail.com --execute` (do NOT promote `mkarshihare942@gmail.com`).
+3. **Pending Commercial Launch Gates:** Confirm Razorpay **LIVE** key prefix (`rzp_live_`) & webhook (`payment.dispute.*`), enable `withdrawals_enabled = true` via `/admin/settings` only after ADMIN onboarding & payout readiness confirmation, publish real catalog products & `/admin/settings` support contacts, and complete 1 controlled LIVE checkout.
