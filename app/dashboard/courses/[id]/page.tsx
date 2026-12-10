@@ -11,20 +11,20 @@ import {
   Circle,
   ChevronLeft,
   ChevronRight,
-  Clock,
   FileText,
   Award,
-  Sparkles,
   Lock,
   Loader2,
 } from "lucide-react";
 import { ContentProtectionShield } from "@/components/security/ContentProtectionShield";
+import { ProtectedVideoPlayer } from "@/components/player/ProtectedVideoPlayer";
 
 interface Lesson {
   id: string;
   title: string;
   duration: string;
   videoUrl?: string | null;
+  hasUploadedVideo?: boolean;
   content?: string;
   notes?: string;
   order?: number;
@@ -212,28 +212,18 @@ export default function CourseLearningPlayerPage() {
               className="relative aspect-video w-full rounded-3xl bg-black border border-slate-800 overflow-hidden shadow-2xl flex items-center justify-center select-none"
               onContextMenu={(e) => e.preventDefault()}
             >
-              {currentLesson?.videoUrl ? (
-                <iframe
-                  src={currentLesson.videoUrl}
-                  title={currentLesson.title}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
+              {currentLesson ? (
+                <ProtectedVideoPlayer
+                  courseId={courseId}
+                  lessonId={currentLesson.id}
+                  lessonTitle={currentLesson.title}
+                  hasUploadedVideo={currentLesson.hasUploadedVideo}
+                  externalVideoUrl={currentLesson.videoUrl}
                 />
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-slate-950 p-6 text-center relative">
-                  <div className="w-16 h-16 rounded-full bg-indigo-600/30 text-indigo-400 flex items-center justify-center mb-4 border border-indigo-500/40">
-                    <PlayCircle className="w-10 h-10" />
-                  </div>
-                  <h3 className="text-lg font-bold text-white mb-1">
-                    {currentLesson?.title || "Lesson Stream"}
-                  </h3>
-                  <p className="text-xs text-slate-400 mb-4 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5" /> Duration: {currentLesson?.duration || "15:00"} • 1080p Ultra HD Encrypted
-                  </p>
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 text-xs text-slate-300">
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-400" /> DRM Encrypted Stream Active
-                  </div>
+                <div className="w-full h-full flex flex-col items-center justify-center bg-slate-950 p-6 text-center">
+                  <PlayCircle className="w-10 h-10 text-indigo-400 mb-3" />
+                  <h3 className="text-lg font-bold text-white">No Lessons Published Yet</h3>
                 </div>
               )}
             </div>

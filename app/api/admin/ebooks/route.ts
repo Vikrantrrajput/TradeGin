@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/api-helpers";
+import { MediaPurpose } from "@prisma/client";
+import { requireAdmin, verifyLiveDbAdmin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
+import { resolveAndBindMediaAsset, retireUnusedMediaKeys } from "@/lib/media-assets";
 import { slugify } from "@/lib/utils";
 import { getDevEbooks, createDevEbook, updateDevEbook, deleteDevEbook } from "@/lib/dev-store";
 import { z } from "zod";
@@ -12,8 +14,11 @@ const createEbookSchema = z.object({
   price: z.number().positive("Price must be a positive number"),
   category: z.string().optional().default("Price Action"),
   coverImage: z.string().optional().nullable(),
+  coverAssetId: z.string().optional().nullable(),
   pdfUrl: z.string().optional().nullable(),
   fileKey: z.string().optional().nullable(),
+  pdfAssetId: z.string().optional().nullable(),
+  fileName: z.string().optional().nullable(),
   pages: z.number().int().positive().optional().default(100),
   previewPdfUrl: z.string().optional().nullable(),
   featured: z.boolean().optional().default(false),
@@ -62,8 +67,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
+
+    const liveErr = await verifyLiveDbAdmin(session.user.id);
+    if (liveErr) return liveErr;
 
     const body = await req.json();
     const parsed = createEbookSchema.safeParse(body);
@@ -79,8 +87,11 @@ export async function POST(req: NextRequest) {
       price,
       category,
       coverImage,
+      coverAssetId,
       pdfUrl,
       fileKey,
+      pdfAssetId,
+      fileName,
       pages,
       featured,
       whatYouWillLearn,
@@ -141,6 +152,31 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      let resolvedCoverUrl: string | null = coverImage || null;
+      let resolvedPdf: Awaited<ReturnType<typeof resolveAndBindMediaAsset>> = null;
+
+      try {
+        const resolvedCover = await resolveAndBindMediaAsset({
+          assetId: coverAssetId,
+          existingKeyOrUrl: coverImage,
+          expectedPurpose: MediaPurpose.EBOOK_COVER,
+          productType: "EBOOK",
+        });
+        if (resolvedCover) resolvedCoverUrl = resolvedCover.publicUrl || resolvedCover.objectKey;
+
+        resolvedPdf = await resolveAndBindMediaAsset({
+          assetId: pdfAssetId,
+          existingKeyOrUrl: pdfSource,
+          expectedPurpose: MediaPurpose.EBOOK_PDF,
+          productType: "EBOOK",
+        });
+      } catch (assetErr: any) {
+        return NextResponse.json(
+          { error: assetErr?.message || "Invalid media asset reference" },
+          { status: 400 }
+        );
+      }
+
       const newEbook = await prisma.ebook.create({
         data: {
           title,
@@ -148,8 +184,12 @@ export async function POST(req: NextRequest) {
           shortDescription,
           description,
           price,
-          coverImage: coverImage || null,
-          fileKey: pdfSource,
+          coverImage: resolvedCoverUrl,
+          fileKey: resolvedPdf?.objectKey || null,
+          fileName: resolvedPdf?.fileName || fileName || null,
+          fileMimeType: resolvedPdf?.mimeType || null,
+          fileSizeBytes: resolvedPdf?.sizeBytes || null,
+          pages: pages || null,
           featured: featured ?? false,
           active: true,
           categoryId,
@@ -166,6 +206,19 @@ export async function POST(req: NextRequest) {
         },
       });
 
+      if (coverAssetId) {
+        await prisma.mediaAsset.updateMany({
+          where: { id: coverAssetId },
+          data: { ebookId: newEbook.id },
+        });
+      }
+      if (pdfAssetId) {
+        await prisma.mediaAsset.updateMany({
+          where: { id: pdfAssetId },
+          data: { ebookId: newEbook.id },
+        });
+      }
+
       return NextResponse.json({
         success: true,
         ebook: {
@@ -174,8 +227,12 @@ export async function POST(req: NextRequest) {
           slug: newEbook.slug,
           price: Number(newEbook.price),
           category: category || "Price Action",
+          coverImage: newEbook.coverImage,
+          fileKey: newEbook.fileKey,
+          fileName: newEbook.fileName,
+          fileSizeBytes: newEbook.fileSizeBytes,
           pdfUrl: newEbook.fileKey,
-          pages: pages || 120,
+          pages: newEbook.pages || pages || 120,
           salesCount: 0,
           active: newEbook.active,
           featured: newEbook.featured,
@@ -211,8 +268,11 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
+
+    const liveErr = await verifyLiveDbAdmin(session.user.id);
+    if (liveErr) return liveErr;
 
     const body = await req.json();
     const {
@@ -223,8 +283,11 @@ export async function PATCH(req: NextRequest) {
       price,
       category,
       coverImage,
+      coverAssetId,
       pdfUrl,
       fileKey,
+      pdfAssetId,
+      fileName,
       pages,
       featured,
       active,
@@ -236,7 +299,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "eBook ID is required" }, { status: 400 });
     }
 
-    const hasPdfSourceUpdate = pdfUrl !== undefined || fileKey !== undefined;
+    const hasPdfSourceUpdate = pdfUrl !== undefined || fileKey !== undefined || Boolean(pdfAssetId);
     const pdfSource = hasPdfSourceUpdate ? (pdfUrl || fileKey || null) : undefined;
 
     // Update dev-store ONLY in non-production
@@ -272,6 +335,42 @@ export async function PATCH(req: NextRequest) {
         }
       }
 
+      const existingEbook = await prisma.ebook.findUnique({
+        where: { id },
+        select: { id: true, coverImage: true, fileKey: true },
+      });
+
+      let resolvedCoverUrl: string | null | undefined = coverImage;
+      let resolvedPdf: Awaited<ReturnType<typeof resolveAndBindMediaAsset>> | undefined = undefined;
+
+      try {
+        if (coverAssetId || coverImage !== undefined) {
+          const boundCover = await resolveAndBindMediaAsset({
+            assetId: coverAssetId,
+            existingKeyOrUrl: coverImage,
+            expectedPurpose: MediaPurpose.EBOOK_COVER,
+            productType: "EBOOK",
+            productId: id,
+          });
+          resolvedCoverUrl = boundCover ? (boundCover.publicUrl || boundCover.objectKey) : null;
+        }
+
+        if (pdfAssetId || pdfSource !== undefined) {
+          resolvedPdf = await resolveAndBindMediaAsset({
+            assetId: pdfAssetId,
+            existingKeyOrUrl: pdfSource,
+            expectedPurpose: MediaPurpose.EBOOK_PDF,
+            productType: "EBOOK",
+            productId: id,
+          });
+        }
+      } catch (assetErr: any) {
+        return NextResponse.json(
+          { error: assetErr?.message || "Invalid media asset reference" },
+          { status: 400 }
+        );
+      }
+
       const updated = await prisma.ebook.update({
         where: { id },
         data: {
@@ -280,8 +379,16 @@ export async function PATCH(req: NextRequest) {
           ...(description ? { description } : {}),
           ...(price !== undefined ? { price: Number(price) } : {}),
           ...(categoryId ? { categoryId } : {}),
-          ...(coverImage !== undefined ? { coverImage } : {}),
-          ...(pdfSource !== undefined ? { fileKey: pdfSource } : {}),
+          ...(resolvedCoverUrl !== undefined ? { coverImage: resolvedCoverUrl } : {}),
+          ...(resolvedPdf !== undefined
+            ? {
+                fileKey: resolvedPdf?.objectKey || null,
+                fileName: resolvedPdf?.fileName ?? fileName ?? null,
+                fileMimeType: resolvedPdf?.mimeType ?? null,
+                fileSizeBytes: resolvedPdf?.sizeBytes ?? null,
+              }
+            : {}),
+          ...(pages !== undefined ? { pages: Number(pages) || null } : {}),
           ...(featured !== undefined ? { featured } : {}),
           ...(active !== undefined ? { active } : {}),
           ...(whatYouWillLearn ? { whatYouWillLearn } : {}),
@@ -299,6 +406,19 @@ export async function PATCH(req: NextRequest) {
             : {}),
         },
       });
+
+      if (existingEbook) {
+        const retired: Array<string | null> = [];
+        if (resolvedPdf !== undefined && existingEbook.fileKey && existingEbook.fileKey !== updated.fileKey) {
+          retired.push(existingEbook.fileKey);
+        }
+        if (resolvedCoverUrl !== undefined && existingEbook.coverImage && existingEbook.coverImage !== updated.coverImage) {
+          retired.push(existingEbook.coverImage);
+        }
+        if (retired.length > 0) {
+          await retireUnusedMediaKeys(retired);
+        }
+      }
 
       return NextResponse.json({ success: true, ebook: updated });
     } catch (dbError) {
@@ -347,7 +467,15 @@ export async function DELETE(req: NextRequest) {
         });
       }
 
+      const existingEbook = await prisma.ebook.findUnique({
+        where: { id },
+        select: { fileKey: true, coverImage: true },
+      });
+
       await prisma.ebook.delete({ where: { id } });
+      if (existingEbook) {
+        await retireUnusedMediaKeys([existingEbook.fileKey, existingEbook.coverImage]);
+      }
       return NextResponse.json({ success: true, message: "eBook deleted successfully" });
     } catch (dbError) {
       if (process.env.NODE_ENV === "production") {

@@ -14,7 +14,6 @@ interface ContentProtectionShieldProps {
 
 export function ContentProtectionShield({
   children,
-  contentTitle = "TradeGin Protected Content",
   enableBlurOnBlur = true,
   enableWatermark = true,
   enableKeyBlock = true,
@@ -184,9 +183,11 @@ export function ContentProtectionShield({
     };
   }, [enableKeyBlock]);
 
-  const userIdentifier =
-    session?.user?.email || session?.user?.name || "Licensed Platform Trader";
-  const userIdDisplay = session?.user?.id ? `[ID: ${session.user.id.slice(0, 10)}]` : "";
+  const rawEmail = session?.user?.email || "";
+  const maskedEmail = rawEmail.includes("@")
+    ? `${rawEmail.split("@")[0].slice(0, 2)}***@${rawEmail.split("@")[1]}`
+    : session?.user?.name || "Licensed Trader";
+  const userIdDisplay = session?.user?.id ? `[ID: ${session.user.id.slice(0, 8)}]` : "";
 
   return (
     <div
@@ -221,11 +222,18 @@ export function ContentProtectionShield({
           <div className="bg-slate-950/40 text-slate-300 border border-slate-700/30 px-3 py-1 rounded-full text-[10px] font-mono tracking-widest backdrop-blur-xs flex items-center gap-1.5 shadow-sm">
             <Lock className="w-2.5 h-2.5 text-emerald-400" />
             <span>
-              TradeGin DRM • {userIdentifier} {userIdDisplay}
+              TradeGin • {maskedEmail} {userIdDisplay}
             </span>
           </div>
         </div>
       )}
+      <style jsx global>{`
+        @media print {
+          .drm-protected-content {
+            display: none !important;
+          }
+        }
+      `}</style>
 
       {/* Screen Shield Overlay when user triggers Snipping Tool / switches focus */}
       {isWindowBlurred && (

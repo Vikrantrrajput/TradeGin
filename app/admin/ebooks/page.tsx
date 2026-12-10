@@ -13,12 +13,11 @@ import {
   Loader2,
   Sparkles,
   FileText,
-  Upload,
-  Link as LinkIcon,
   Layers,
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
+import { AdminMediaUploader } from "@/components/admin/AdminMediaUploader";
 
 interface EbookChapterItem {
   id: string;
@@ -40,6 +39,9 @@ interface EbookItem {
   featured: boolean;
   coverImage?: string | null;
   pdfUrl?: string | null;
+  fileKey?: string | null;
+  fileName?: string | null;
+  fileSizeBytes?: number | null;
   pages?: number;
   chaptersCount?: number;
   whatYouWillLearn?: string[];
@@ -67,11 +69,14 @@ export default function AdminEbooksPage() {
     price: "",
     category: "Price Action",
     coverImage: "",
+    coverAssetId: "",
     featured: false,
     whatYouWillLearn: "",
-    pdfSourceType: "url" as "file" | "url",
+    pdfSourceType: "file" as "file" | "url",
     pdfUrl: "",
+    pdfAssetId: "",
     pdfFileName: "",
+    pdfSizeBytes: null as number | null,
     pages: "150",
     chapters: [
       {
@@ -179,11 +184,14 @@ export default function AdminEbooksPage() {
       price: "",
       category: categories[0] || "Price Action",
       coverImage: "",
+      coverAssetId: "",
       featured: false,
       whatYouWillLearn: "",
-      pdfSourceType: "url",
+      pdfSourceType: "file",
       pdfUrl: "",
+      pdfAssetId: "",
       pdfFileName: "",
+      pdfSizeBytes: null,
       pages: "150",
       chapters: [
         {
@@ -214,13 +222,16 @@ export default function AdminEbooksPage() {
       price: String(eb.price),
       category: catName,
       coverImage: eb.coverImage || "",
+      coverAssetId: "",
       featured: eb.featured || false,
       whatYouWillLearn: Array.isArray(eb.whatYouWillLearn)
         ? eb.whatYouWillLearn.join("\n")
         : "",
-      pdfSourceType: "url",
-      pdfUrl: eb.pdfUrl || "",
-      pdfFileName: "",
+      pdfSourceType: "file",
+      pdfUrl: eb.fileKey || eb.pdfUrl || "",
+      pdfAssetId: "",
+      pdfFileName: eb.fileName || "",
+      pdfSizeBytes: eb.fileSizeBytes ?? null,
       pages: String(eb.pages || 150),
       chapters: eb.chapters && eb.chapters.length > 0
         ? eb.chapters
@@ -309,8 +320,11 @@ export default function AdminEbooksPage() {
         price: priceNum,
         category: formData.category,
         coverImage: formData.coverImage.trim() || null,
+        coverAssetId: formData.coverAssetId || null,
         pdfUrl: formData.pdfUrl.trim() || null,
         fileKey: formData.pdfUrl.trim() || null,
+        pdfAssetId: formData.pdfAssetId || null,
+        fileName: formData.pdfFileName || null,
         pages: pagesNum,
         featured: formData.featured,
         whatYouWillLearn:
@@ -662,18 +676,30 @@ export default function AdminEbooksPage() {
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Cover Image URL
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://images.unsplash.com/photo-..."
-                      value={formData.coverImage}
-                      onChange={(e) => setFormData({ ...formData, coverImage: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
+                  <AdminMediaUploader
+                    purpose="EBOOK_COVER"
+                    label="Cover Image"
+                    accept="image/jpeg,image/png,image/webp"
+                    maxSizeMb={5}
+                    productId={editingId}
+                    currentValue={formData.coverImage}
+                    urlPlaceholder="https://images.unsplash.com/photo-..."
+                    helperText="JPEG, PNG, or WebP up to 5 MB."
+                    accentColor="emerald"
+                    onUploaded={(meta) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        coverImage: meta.publicUrl || meta.objectKey || "",
+                        coverAssetId: meta.assetId || "",
+                      }))
+                    }
+                    onUrlChange={(url) =>
+                      setFormData((prev) => ({ ...prev, coverImage: url, coverAssetId: "" }))
+                    }
+                    onClear={() =>
+                      setFormData((prev) => ({ ...prev, coverImage: "", coverAssetId: "" }))
+                    }
+                  />
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -714,21 +740,46 @@ export default function AdminEbooksPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Protected PDF Download / Storage URL
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://.../sample-ebooks/price-action-guide.pdf"
-                      value={formData.pdfUrl}
-                      onChange={(e) => setFormData({ ...formData, pdfUrl: e.target.value })}
-                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
-                    />
-                    <span className="text-[11px] text-slate-400 mt-1 block">
-                      Protected CDN, S3, or Supabase Storage link provided to verified buyers.
-                    </span>
-                  </div>
+                  <AdminMediaUploader
+                    purpose="EBOOK_PDF"
+                    label="eBook PDF Document"
+                    accept="application/pdf"
+                    maxSizeMb={100}
+                    productId={editingId}
+                    currentValue={formData.pdfUrl}
+                    currentFileName={formData.pdfFileName}
+                    currentSizeBytes={formData.pdfSizeBytes}
+                    urlPlaceholder="https://.../price-action-guide.pdf"
+                    helperText="Stored in a private bucket. Verified buyers read via short-lived protected reader only."
+                    accentColor="emerald"
+                    onUploaded={(meta) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        pdfUrl: meta.objectKey || "",
+                        pdfAssetId: meta.assetId || "",
+                        pdfFileName: meta.fileName || "",
+                        pdfSizeBytes: meta.sizeBytes ?? null,
+                      }))
+                    }
+                    onUrlChange={(url) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        pdfUrl: url,
+                        pdfAssetId: "",
+                        pdfFileName: "",
+                        pdfSizeBytes: null,
+                      }))
+                    }
+                    onClear={() =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        pdfUrl: "",
+                        pdfAssetId: "",
+                        pdfFileName: "",
+                        pdfSizeBytes: null,
+                      }))
+                    }
+                  />
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">

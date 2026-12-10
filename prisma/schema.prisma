@@ -61,6 +61,26 @@ enum DiscountType {
   FIXED
 }
 
+enum MediaPurpose {
+  EBOOK_COVER
+  EBOOK_PDF
+  COURSE_THUMBNAIL
+  COURSE_VIDEO
+}
+
+enum MediaAssetStatus {
+  PENDING
+  READY
+  REPLACED
+  DELETED
+  FAILED
+}
+
+enum MediaVisibility {
+  PUBLIC
+  PRIVATE
+}
+
 model User {
   id           String    @id @default(cuid())
   name         String
@@ -88,6 +108,7 @@ model User {
   referralReceived Referral?        @relation("ReferredRelation")
   passwordResets   PasswordResetToken[]
   auditLogs        AuditLog[]
+  mediaAssets      MediaAsset[]
 
   @@index([email])
   @@index([referralCode])
@@ -166,6 +187,10 @@ model Ebook {
   price            Decimal  @db.Decimal(10, 2)
   coverImage       String?
   fileKey          String?
+  fileName         String?
+  fileMimeType     String?
+  fileSizeBytes    Int?
+  pages            Int?
   active           Boolean  @default(true)
   featured         Boolean  @default(false)
   whatYouWillLearn String[]
@@ -222,12 +247,16 @@ model Course {
 }
 
 model CourseLesson {
-  id          String   @id @default(cuid())
-  courseId    String
-  title       String
-  content     String?  @db.Text
-  videoUrl    String?
-  lessonOrder Int
+  id            String   @id @default(cuid())
+  courseId      String
+  title         String
+  content       String?  @db.Text
+  videoUrl      String?
+  videoKey      String?
+  videoFileName String?
+  videoMimeType String?
+  videoSizeBytes Int?
+  lessonOrder   Int
   duration    String?
   isFree      Boolean  @default(false)
   createdAt   DateTime @default(now())
@@ -511,5 +540,33 @@ model Article {
   @@index([slug])
   @@index([active])
   @@index([featured])
+}
+
+model MediaAsset {
+  id               String           @id @default(cuid())
+  objectKey        String           @unique
+  purpose          MediaPurpose
+  status           MediaAssetStatus @default(PENDING)
+  visibility       MediaVisibility  @default(PRIVATE)
+  mimeType         String
+  originalName     String
+  sizeBytes        Int
+  checksumSha256   String?
+  uploadedByUserId String
+  ebookId          String?
+  courseId         String?
+  lessonId         String?
+  verifiedAt       DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  uploadedBy User @relation(fields: [uploadedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([purpose, status])
+  @@index([uploadedByUserId])
+  @@index([ebookId])
+  @@index([courseId])
+  @@index([lessonId])
 }
 

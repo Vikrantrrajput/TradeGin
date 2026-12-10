@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/api-helpers";
+import { MediaPurpose } from "@prisma/client";
+import { requireAdmin, verifyLiveDbAdmin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
+import { resolveAndBindMediaAsset, retireUnusedMediaKeys } from "@/lib/media-assets";
 import { slugify } from "@/lib/utils";
 import { getDevCourses, createDevCourse, updateDevCourse, deleteDevCourse } from "@/lib/dev-store";
 import { z } from "zod";
@@ -12,6 +14,7 @@ const createCourseSchema = z.object({
   price: z.number().positive("Price must be a positive number"),
   category: z.string().optional().default("Technical Analysis"),
   thumbnail: z.string().optional().nullable(),
+  thumbnailAssetId: z.string().optional().nullable(),
   previewVideoUrl: z.string().optional().nullable(),
   resourcesPdfUrl: z.string().optional().nullable(),
   featured: z.boolean().optional().default(false),
@@ -20,6 +23,9 @@ const createCourseSchema = z.object({
   lessons: z.array(z.object({
     title: z.string(),
     videoUrl: z.string().optional().nullable(),
+    videoKey: z.string().optional().nullable(),
+    videoAssetId: z.string().optional().nullable(),
+    videoFileName: z.string().optional().nullable(),
     duration: z.string().optional().default("15:00"),
     isFree: z.boolean().optional().default(false),
     content: z.string().optional().nullable(),
@@ -64,8 +70,11 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
+
+    const liveErr = await verifyLiveDbAdmin(session.user.id);
+    if (liveErr) return liveErr;
 
     const body = await req.json();
     const parsed = createCourseSchema.safeParse(body);
@@ -81,6 +90,7 @@ export async function POST(req: NextRequest) {
       price,
       category,
       thumbnail,
+      thumbnailAssetId,
       previewVideoUrl,
       resourcesPdfUrl,
       featured,
@@ -141,6 +151,59 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      let resolvedThumbUrl: string | null = thumbnail || null;
+      const resolvedLessons: Array<{
+        title: string;
+        videoUrl: string | null;
+        videoKey: string | null;
+        videoFileName: string | null;
+        videoMimeType: string | null;
+        videoSizeBytes: number | null;
+        videoAssetId: string | null;
+        duration: string;
+        isFree: boolean;
+        lessonOrder: number;
+        content: string;
+      }> = [];
+
+      try {
+        const boundThumb = await resolveAndBindMediaAsset({
+          assetId: thumbnailAssetId,
+          existingKeyOrUrl: thumbnail,
+          expectedPurpose: MediaPurpose.COURSE_THUMBNAIL,
+          productType: "COURSE",
+        });
+        if (boundThumb) resolvedThumbUrl = boundThumb.publicUrl || boundThumb.objectKey;
+
+        for (let idx = 0; idx < lessons.length; idx++) {
+          const ls = lessons[idx];
+          const boundVideo = await resolveAndBindMediaAsset({
+            assetId: ls.videoAssetId,
+            existingKeyOrUrl: ls.videoKey,
+            expectedPurpose: MediaPurpose.COURSE_VIDEO,
+            productType: "COURSE",
+          });
+          resolvedLessons.push({
+            title: ls.title,
+            videoUrl: boundVideo ? null : ls.videoUrl || previewVideoUrl || null,
+            videoKey: boundVideo?.objectKey || null,
+            videoFileName: boundVideo?.fileName || ls.videoFileName || null,
+            videoMimeType: boundVideo?.mimeType || null,
+            videoSizeBytes: boundVideo?.sizeBytes || null,
+            videoAssetId: ls.videoAssetId || null,
+            duration: ls.duration || "15:00",
+            isFree: ls.isFree ?? idx === 0,
+            lessonOrder: idx + 1,
+            content: ls.content || "",
+          });
+        }
+      } catch (assetErr: any) {
+        return NextResponse.json(
+          { error: assetErr?.message || "Invalid media asset reference" },
+          { status: 400 }
+        );
+      }
+
       const newCourse = await prisma.course.create({
         data: {
           title,
@@ -148,22 +211,38 @@ export async function POST(req: NextRequest) {
           shortDescription,
           description,
           price,
-          thumbnail: thumbnail || null,
+          thumbnail: resolvedThumbUrl,
           featured: featured ?? false,
           active: true,
           categoryId,
-          lessons: lessons.length > 0 ? {
-            create: lessons.map((ls, idx) => ({
+          lessons: resolvedLessons.length > 0 ? {
+            create: resolvedLessons.map((ls) => ({
               title: ls.title,
-              videoUrl: ls.videoUrl || previewVideoUrl || null,
-              duration: ls.duration || "15:00",
-              isFree: ls.isFree ?? (idx === 0),
-              lessonOrder: idx + 1,
-              content: ls.content || "",
+              videoUrl: ls.videoUrl,
+              videoKey: ls.videoKey,
+              videoFileName: ls.videoFileName,
+              videoMimeType: ls.videoMimeType,
+              videoSizeBytes: ls.videoSizeBytes,
+              duration: ls.duration,
+              isFree: ls.isFree,
+              lessonOrder: ls.lessonOrder,
+              content: ls.content,
             })),
           } : undefined,
         },
+        include: { lessons: { orderBy: { lessonOrder: "asc" } } },
       });
+
+      const boundAssetIds = [
+        thumbnailAssetId,
+        ...resolvedLessons.map((l) => l.videoAssetId),
+      ].filter(Boolean) as string[];
+      if (boundAssetIds.length > 0) {
+        await prisma.mediaAsset.updateMany({
+          where: { id: { in: boundAssetIds } },
+          data: { courseId: newCourse.id },
+        });
+      }
 
       return NextResponse.json({
         success: true,
@@ -172,6 +251,7 @@ export async function POST(req: NextRequest) {
           title: newCourse.title,
           slug: newCourse.slug,
           price: Number(newCourse.price),
+          thumbnail: newCourse.thumbnail,
           category: category || "Technical Analysis",
           studentsCount: 0,
           lessonsCount: effectiveLessonsCount,
@@ -180,6 +260,7 @@ export async function POST(req: NextRequest) {
           featured: newCourse.featured,
           previewVideoUrl,
           resourcesPdfUrl,
+          lessons: newCourse.lessons,
         },
       });
     } catch (dbError) {
@@ -214,8 +295,11 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const { error } = await requireAdmin();
-    if (error) return error;
+    const { session, error } = await requireAdmin();
+    if (error || !session?.user?.id) return error!;
+
+    const liveErr = await verifyLiveDbAdmin(session.user.id);
+    if (liveErr) return liveErr;
 
     const body = await req.json();
     const {
@@ -226,6 +310,7 @@ export async function PATCH(req: NextRequest) {
       price,
       category,
       thumbnail,
+      thumbnailAssetId,
       previewVideoUrl,
       resourcesPdfUrl,
       featured,
@@ -271,6 +356,69 @@ export async function PATCH(req: NextRequest) {
         }
       }
 
+      const existingCourse = await prisma.course.findUnique({
+        where: { id },
+        include: { lessons: { select: { videoKey: true } } },
+      });
+
+      let resolvedThumbUrl: string | null | undefined = thumbnail;
+      let resolvedLessonsPayload: Array<{
+        title: string;
+        videoUrl: string | null;
+        videoKey: string | null;
+        videoFileName: string | null;
+        videoMimeType: string | null;
+        videoSizeBytes: number | null;
+        duration: string;
+        isFree: boolean;
+        lessonOrder: number;
+        content: string;
+      }> | undefined = undefined;
+
+      try {
+        if (thumbnailAssetId || thumbnail !== undefined) {
+          const boundThumb = await resolveAndBindMediaAsset({
+            assetId: thumbnailAssetId,
+            existingKeyOrUrl: thumbnail,
+            expectedPurpose: MediaPurpose.COURSE_THUMBNAIL,
+            productType: "COURSE",
+            productId: id,
+          });
+          resolvedThumbUrl = boundThumb ? (boundThumb.publicUrl || boundThumb.objectKey) : null;
+        }
+
+        if (lessons && Array.isArray(lessons)) {
+          resolvedLessonsPayload = [];
+          for (let idx = 0; idx < lessons.length; idx++) {
+            const ls = lessons[idx];
+            const boundVideo = await resolveAndBindMediaAsset({
+              assetId: ls.videoAssetId,
+              existingKeyOrUrl: ls.videoKey,
+              expectedPurpose: MediaPurpose.COURSE_VIDEO,
+              productType: "COURSE",
+              productId: id,
+            });
+            resolvedLessonsPayload.push({
+              title: ls.title,
+              videoUrl: boundVideo ? null : ls.videoUrl || previewVideoUrl || null,
+              videoKey: boundVideo?.objectKey || null,
+              videoFileName: boundVideo?.fileName || ls.videoFileName || null,
+              videoMimeType: boundVideo?.mimeType || null,
+              videoSizeBytes: boundVideo?.sizeBytes || null,
+              duration: ls.duration || "15:00",
+              isFree: ls.isFree ?? idx === 0,
+              lessonOrder: idx + 1,
+              content: ls.content || "",
+            });
+          }
+        }
+      } catch (assetErr: any) {
+        return NextResponse.json(
+          { error: assetErr?.message || "Invalid media asset reference" },
+          { status: 400 }
+        );
+      }
+
       const updated = await prisma.course.update({
         where: { id },
         data: {
@@ -279,26 +427,38 @@ export async function PATCH(req: NextRequest) {
           ...(description ? { description } : {}),
           ...(price !== undefined ? { price: Number(price) } : {}),
           ...(categoryId ? { categoryId } : {}),
-          ...(thumbnail !== undefined ? { thumbnail } : {}),
+          ...(resolvedThumbUrl !== undefined ? { thumbnail: resolvedThumbUrl } : {}),
           ...(featured !== undefined ? { featured } : {}),
           ...(active !== undefined ? { active } : {}),
-          ...(lessons && Array.isArray(lessons)
+          ...(resolvedLessonsPayload
             ? {
                 lessons: {
                   deleteMany: {},
-                  create: lessons.map((ls: any, idx: number) => ({
-                    title: ls.title,
-                    videoUrl: ls.videoUrl || previewVideoUrl || null,
-                    duration: ls.duration || "15:00",
-                    isFree: ls.isFree ?? (idx === 0),
-                    lessonOrder: idx + 1,
-                    content: ls.content || "",
-                  })),
+                  create: resolvedLessonsPayload,
                 },
               }
             : {}),
         },
+        include: { lessons: { orderBy: { lessonOrder: "asc" } } },
       });
+
+      if (existingCourse) {
+        const retired: Array<string | null> = [];
+        if (resolvedThumbUrl !== undefined && existingCourse.thumbnail && existingCourse.thumbnail !== updated.thumbnail) {
+          retired.push(existingCourse.thumbnail);
+        }
+        if (resolvedLessonsPayload) {
+          const nextKeys = new Set(resolvedLessonsPayload.map((l) => l.videoKey).filter(Boolean));
+          for (const oldLs of existingCourse.lessons) {
+            if (oldLs.videoKey && !nextKeys.has(oldLs.videoKey)) {
+              retired.push(oldLs.videoKey);
+            }
+          }
+        }
+        if (retired.length > 0) {
+          await retireUnusedMediaKeys(retired);
+        }
+      }
 
       return NextResponse.json({ success: true, course: updated });
     } catch (dbError) {
@@ -349,7 +509,18 @@ export async function DELETE(req: NextRequest) {
         });
       }
 
+      const existingCourse = await prisma.course.findUnique({
+        where: { id },
+        include: { lessons: { select: { videoKey: true } } },
+      });
+
       await prisma.course.delete({ where: { id } });
+      if (existingCourse) {
+        await retireUnusedMediaKeys([
+          existingCourse.thumbnail,
+          ...existingCourse.lessons.map((l) => l.videoKey),
+        ]);
+      }
       return NextResponse.json({ success: true, message: "Course deleted successfully" });
     } catch (dbError) {
       if (process.env.NODE_ENV === "production") {
