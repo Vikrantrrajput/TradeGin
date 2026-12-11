@@ -18,18 +18,32 @@ export interface BundledPdfRegistryEntry {
  * Filesystem paths are NEVER constructed from client or query input.
  */
 export const BUNDLED_PDF_REGISTRY: Readonly<Record<string, BundledPdfRegistryEntry>> = {
+  strategy: {
+    id: "strategy",
+    label: "TradeGin Strategy Playbook PDF (Client Approved Asset)",
+    defaultFileName: "strategy.pdf",
+    description: "Client strategy PDF document packaged privately for paid eBook product assignment.",
+    relativePath: "private-assets/pdfs/strategy.pdf",
+  },
+  ebook: {
+    id: "ebook",
+    label: "TradeGin Flagship eBook PDF (Client Approved Asset)",
+    defaultFileName: "ebook.pdf",
+    description: "Client eBook PDF document packaged privately for paid eBook product assignment.",
+    relativePath: "private-assets/pdfs/ebook.pdf",
+  },
   "sample-price-action-playbook": {
     id: "sample-price-action-playbook",
-    label: "Sample Guide 1 — Price Action Playbook (Staging Fixture)",
+    label: "[TEST FIXTURE — DO NOT PUBLISH] Sample Guide 1 — Price Action Playbook",
     defaultFileName: "sample-price-action-playbook.pdf",
-    description: "Harmless verification PDF fixture for staging access-control and viewer testing.",
+    description: "Non-commercial automated verification fixture for staging/CI access-control testing only.",
     relativePath: "private-assets/pdfs/sample-price-action-playbook.pdf",
   },
   "sample-risk-management-handbook": {
     id: "sample-risk-management-handbook",
-    label: "Sample Guide 2 — Risk Management Handbook (Staging Fixture)",
+    label: "[TEST FIXTURE — DO NOT PUBLISH] Sample Guide 2 — Risk Management Handbook",
     defaultFileName: "sample-risk-management-handbook.pdf",
-    description: "Harmless second verification PDF fixture for cross-product isolation testing.",
+    description: "Non-commercial automated verification fixture for cross-product isolation testing only.",
     relativePath: "private-assets/pdfs/sample-risk-management-handbook.pdf",
   },
 };

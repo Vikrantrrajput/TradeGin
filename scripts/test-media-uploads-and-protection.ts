@@ -655,39 +655,56 @@ async function main() {
 
     const bundledList = await listRegisteredBundledPdfs();
     const resolvedSample1 = await resolveBundledPdfFile("sample-price-action-playbook");
+    const resolvedStrategy = await resolveBundledPdfFile("strategy");
+    const resolvedEbook = await resolveBundledPdfFile("ebook");
     assert(
-      "Registered bundled PDFs exist outside public/, pass %PDF- verification, & never expose server filesystem paths",
-      bundledList.length >= 2 &&
+      "Registered bundled PDFs (strategy, ebook, samples) exist outside public/, pass %PDF- verification, & never expose server paths",
+      bundledList.length >= 4 &&
         bundledList.every((b) => b.available) &&
-        Boolean(resolvedSample1?.absolutePath) &&
+        Boolean(resolvedSample1?.absolutePath && resolvedStrategy?.absolutePath && resolvedEbook?.absolutePath) &&
+        (resolvedStrategy?.sizeBytes || 0) === 40737 &&
+        (resolvedEbook?.sizeBytes || 0) === 132134 &&
         !JSON.stringify(bundledList).includes("private-assets")
     );
 
     // Public static paths to private PDFs MUST be unreachable (404)
-    const [pubBundledProbe1, pubBundledProbe2] = await Promise.all([
+    const [pubBundledProbe1, pubBundledProbe2, pubStratProbe, pubEbProbe] = await Promise.all([
       fetch(`${base}/private-assets/pdfs/sample-price-action-playbook.pdf`),
       fetch(`${base}/pdfs/sample-price-action-playbook.pdf`),
+      fetch(`${base}/private-assets/pdfs/strategy.pdf`),
+      fetch(`${base}/private-assets/pdfs/ebook.pdf`),
     ]);
     assert(
       "Private bundled PDFs cannot be accessed directly via public static URLs (404)",
-      pubBundledProbe1.status === 404 && pubBundledProbe2.status === 404
+      pubBundledProbe1.status === 404 &&
+        pubBundledProbe2.status === 404 &&
+        pubStratProbe.status === 404 &&
+        pubEbProbe.status === 404
     );
 
     // /api/admin/media/bundled rejects anon & ordinary USER
-    const [anonBundledList, userBundledList, adminBundledList, adminBadPreview] = await Promise.all([
+    const [anonBundledList, userBundledList, adminBundledList, adminBadPreview, adminStratPrev, adminEbPrev] = await Promise.all([
       fetch(`${base}/api/admin/media/bundled`),
       fetch(`${base}/api/admin/media/bundled`, { headers: { cookie: unpurchCookie } }),
       fetch(`${base}/api/admin/media/bundled`, { headers: { cookie: adminCookie } }),
       fetch(`${base}/api/admin/media/bundled?preview=..%2F..%2Fpackage.json`, { headers: { cookie: adminCookie } }),
+      fetch(`${base}/api/admin/media/bundled?preview=strategy`, { headers: { cookie: adminCookie } }),
+      fetch(`${base}/api/admin/media/bundled?preview=ebook`, { headers: { cookie: adminCookie } }),
     ]);
     const adminBundledJson = (await adminBundledList.json()) as { success?: boolean; files?: Array<{ id: string }> };
+    const stratPrevHeader = Buffer.from((await adminStratPrev.arrayBuffer()).slice(0, 5)).toString("ascii");
+    const ebPrevHeader = Buffer.from((await adminEbPrev.arrayBuffer()).slice(0, 5)).toString("ascii");
     assert(
-      "Admin bundled registry rejects 401/403, serves metadata to ADMIN, and rejects traversal preview (404)",
+      "Admin bundled registry rejects 401/403, serves metadata & valid ADMIN previews for strategy/ebook, and rejects traversal (404)",
       anonBundledList.status === 401 &&
         userBundledList.status === 403 &&
         adminBundledList.status === 200 &&
-        Boolean(adminBundledJson.success && (adminBundledJson.files?.length || 0) >= 2) &&
-        adminBadPreview.status === 404
+        Boolean(adminBundledJson.success && adminBundledJson.files?.some((f) => f.id === "strategy") && adminBundledJson.files?.some((f) => f.id === "ebook")) &&
+        adminBadPreview.status === 404 &&
+        adminStratPrev.status === 200 &&
+        adminEbPrev.status === 200 &&
+        stratPrevHeader === "%PDF-" &&
+        ebPrevHeader === "%PDF-"
     );
 
     // Admin cannot assign unregistered/traversal bundled key
@@ -708,32 +725,32 @@ async function main() {
       invalidBundledCreate.status === 400
     );
 
-    // Admin creates eBook 1 and eBook 2 using the 2 registered bundled PDFs
+    // Admin creates eBook 1 (assigned 'strategy' PDF) and eBook 2 (assigned 'ebook' PDF)
     const [createB1Res, createB2Res] = await Promise.all([
       fetch(`${base}/api/admin/ebooks`, {
         method: "POST",
         headers: { "content-type": "application/json", cookie: adminCookie },
         body: JSON.stringify({
-          title: `Bundled Guide 1 ${runTag}`,
-          shortDescription: "Paid trading playbook backed by bundled PDF 1.",
+          title: `Bundled Strategy Product ${runTag}`,
+          shortDescription: "Paid trading playbook backed by bundled strategy PDF.",
           description: "Full strategy playbook delivered securely through bundled server streaming.",
           price: 499,
           category: cat.name,
-          fileKey: "bundled:sample-price-action-playbook",
-          pages: 40,
+          fileKey: "bundled:strategy",
+          pages: 12,
         }),
       }),
       fetch(`${base}/api/admin/ebooks`, {
         method: "POST",
         headers: { "content-type": "application/json", cookie: adminCookie },
         body: JSON.stringify({
-          title: `Bundled Guide 2 ${runTag}`,
-          shortDescription: "Paid risk handbook backed by bundled PDF 2.",
+          title: `Bundled eBook Product ${runTag}`,
+          shortDescription: "Paid eBook backed by bundled ebook PDF.",
           description: "Separate paid guide verifying cross-product PDF entitlement isolation.",
           price: 599,
           category: cat.name,
-          fileKey: "bundled:sample-risk-management-handbook",
-          pages: 55,
+          fileKey: "bundled:ebook",
+          pages: 24,
         }),
       }),
     ]);
