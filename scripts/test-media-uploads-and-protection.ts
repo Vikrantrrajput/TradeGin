@@ -25,6 +25,12 @@ import {
   matchesExpectedMagicBytes,
   validateUploadRequest,
 } from "../lib/storage";
+import {
+  extractBundledPdfId,
+  isBundledPdfKey,
+  listRegisteredBundledPdfs,
+  resolveBundledPdfFile,
+} from "../lib/bundled-pdfs";
 
 const requireFromRepo = createRequire(path.resolve(process.cwd(), "package.json"));
 const { PrismaClient } = requireFromRepo("@prisma/client");
@@ -262,6 +268,8 @@ async function main() {
   const assetIds: string[] = [];
   let ebookId = "";
   let ebook2Id = "";
+  let bundledEb1Id = "";
+  let bundledEb2Id = "";
   let courseId = "";
   let course2Id = "";
   let categoryId = "";
@@ -633,6 +641,175 @@ async function main() {
       "Replacing eBook PDF retires old MediaAsset to DELETED",
       retiredAsset?.status === MediaAssetStatus.DELETED
     );
+
+    // 5. Bundled Private PDF Registry, Assignment & Protected Streaming Tests
+    assert(
+      "Bundled PDF registry allowlist blocks path traversal, unknown IDs, and arbitrary filenames",
+      extractBundledPdfId("sample-price-action-playbook") === "sample-price-action-playbook" &&
+        extractBundledPdfId("bundled:sample-risk-management-handbook") === "sample-risk-management-handbook" &&
+        extractBundledPdfId("bundled:../secret") === null &&
+        extractBundledPdfId("../../package.json") === null &&
+        extractBundledPdfId("unknown-file") === null &&
+        isBundledPdfKey("bundled:sample-price-action-playbook")
+    );
+
+    const bundledList = await listRegisteredBundledPdfs();
+    const resolvedSample1 = await resolveBundledPdfFile("sample-price-action-playbook");
+    assert(
+      "Registered bundled PDFs exist outside public/, pass %PDF- verification, & never expose server filesystem paths",
+      bundledList.length >= 2 &&
+        bundledList.every((b) => b.available) &&
+        Boolean(resolvedSample1?.absolutePath) &&
+        !JSON.stringify(bundledList).includes("private-assets")
+    );
+
+    // Public static paths to private PDFs MUST be unreachable (404)
+    const [pubBundledProbe1, pubBundledProbe2] = await Promise.all([
+      fetch(`${base}/private-assets/pdfs/sample-price-action-playbook.pdf`),
+      fetch(`${base}/pdfs/sample-price-action-playbook.pdf`),
+    ]);
+    assert(
+      "Private bundled PDFs cannot be accessed directly via public static URLs (404)",
+      pubBundledProbe1.status === 404 && pubBundledProbe2.status === 404
+    );
+
+    // /api/admin/media/bundled rejects anon & ordinary USER
+    const [anonBundledList, userBundledList, adminBundledList, adminBadPreview] = await Promise.all([
+      fetch(`${base}/api/admin/media/bundled`),
+      fetch(`${base}/api/admin/media/bundled`, { headers: { cookie: unpurchCookie } }),
+      fetch(`${base}/api/admin/media/bundled`, { headers: { cookie: adminCookie } }),
+      fetch(`${base}/api/admin/media/bundled?preview=..%2F..%2Fpackage.json`, { headers: { cookie: adminCookie } }),
+    ]);
+    const adminBundledJson = (await adminBundledList.json()) as { success?: boolean; files?: Array<{ id: string }> };
+    assert(
+      "Admin bundled registry rejects 401/403, serves metadata to ADMIN, and rejects traversal preview (404)",
+      anonBundledList.status === 401 &&
+        userBundledList.status === 403 &&
+        adminBundledList.status === 200 &&
+        Boolean(adminBundledJson.success && (adminBundledJson.files?.length || 0) >= 2) &&
+        adminBadPreview.status === 404
+    );
+
+    // Admin cannot assign unregistered/traversal bundled key
+    const invalidBundledCreate = await fetch(`${base}/api/admin/ebooks`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({
+        title: `Bad Bundled Key ${runTag}`,
+        shortDescription: "Attempt to bind non-allowlisted bundled PDF key.",
+        description: "Must be rejected by server allowlist registry validation.",
+        price: 299,
+        category: cat.name,
+        fileKey: "bundled:../etc/passwd",
+      }),
+    });
+    assert(
+      "Admin assigning non-allowlisted bundled PDF key is rejected (400)",
+      invalidBundledCreate.status === 400
+    );
+
+    // Admin creates eBook 1 and eBook 2 using the 2 registered bundled PDFs
+    const [createB1Res, createB2Res] = await Promise.all([
+      fetch(`${base}/api/admin/ebooks`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({
+          title: `Bundled Guide 1 ${runTag}`,
+          shortDescription: "Paid trading playbook backed by bundled PDF 1.",
+          description: "Full strategy playbook delivered securely through bundled server streaming.",
+          price: 499,
+          category: cat.name,
+          fileKey: "bundled:sample-price-action-playbook",
+          pages: 40,
+        }),
+      }),
+      fetch(`${base}/api/admin/ebooks`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({
+          title: `Bundled Guide 2 ${runTag}`,
+          shortDescription: "Paid risk handbook backed by bundled PDF 2.",
+          description: "Separate paid guide verifying cross-product PDF entitlement isolation.",
+          price: 599,
+          category: cat.name,
+          fileKey: "bundled:sample-risk-management-handbook",
+          pages: 55,
+        }),
+      }),
+    ]);
+    const b1Json = (await createB1Res.json()) as { success?: boolean; ebook?: { id: string } };
+    const b2Json = (await createB2Res.json()) as { success?: boolean; ebook?: { id: string } };
+    bundledEb1Id = b1Json.ebook?.id || "";
+    bundledEb2Id = b2Json.ebook?.id || "";
+    assert(
+      "ADMIN assigns registered bundled PDFs to distinct eBook products cleanly",
+      Boolean(b1Json.success && bundledEb1Id && b2Json.success && bundledEb2Id)
+    );
+
+    // Purchase ONLY bundledEb1Id for buyerUser
+    await prisma.purchase.create({
+      data: {
+        userId: buyerUser.id,
+        productId: bundledEb1Id,
+        productType: "EBOOK",
+        originalPrice: 499,
+        finalPrice: 499,
+        paymentStatus: "PAID",
+        razorpayOrderId: `ord_b1_${runTag}`,
+      },
+    });
+
+    // Public catalog never leaks bundled: key
+    const pubCatalogText = await (await fetch(`${base}/api/ebooks`)).text();
+    assert(
+      "Public /api/ebooks never leaks bundled: storage keys or local filenames",
+      !pubCatalogText.includes("bundled:") && !pubCatalogText.includes("private-assets")
+    );
+
+    // Anon & non-buyer & buyer-on-unpurchased-eb2 must ALL be denied on both /pdf and /pdf/file!
+    const [anonFileRes, unpurchFileRes, crossProdMetaRes, crossProdFileRes] = await Promise.all([
+      fetch(`${base}/api/user/ebooks/${bundledEb1Id}/pdf/file`),
+      fetch(`${base}/api/user/ebooks/${bundledEb1Id}/pdf/file`, { headers: { cookie: unpurchCookie } }),
+      fetch(`${base}/api/user/ebooks/${bundledEb2Id}/pdf`, { headers: { cookie: buyerCookie } }),
+      fetch(`${base}/api/user/ebooks/${bundledEb2Id}/pdf/file`, { headers: { cookie: buyerCookie } }),
+    ]);
+    assert(
+      "Bundled PDF stream blocks anonymous (401), non-buyer (403), and buyer accessing another product (403)",
+      anonFileRes.status === 401 &&
+        unpurchFileRes.status === 403 &&
+        crossProdMetaRes.status === 403 &&
+        crossProdFileRes.status === 403
+    );
+
+    // Entitled buyer gets mode=BUNDLED_PDF metadata and valid PDF stream + 206 Range + strict headers!
+    const buyerBundledMetaRes = await fetch(`${base}/api/user/ebooks/${bundledEb1Id}/pdf`, {
+      headers: { cookie: buyerCookie },
+    });
+    const buyerBundledMeta = (await buyerBundledMetaRes.json()) as { mode?: string; signedUrl?: string };
+    const [buyerFileFullRes, buyerFileRangeRes] = await Promise.all([
+      fetch(`${base}${buyerBundledMeta.signedUrl || ""}`, { headers: { cookie: buyerCookie } }),
+      fetch(`${base}${buyerBundledMeta.signedUrl || ""}`, {
+        headers: { cookie: buyerCookie, range: "bytes=0-63" },
+      }),
+    ]);
+    const fullBytes = new Uint8Array(await buyerFileFullRes.arrayBuffer());
+    const fullHeader = Buffer.from(fullBytes.slice(0, 5)).toString("ascii");
+    const rangeBytes = new Uint8Array(await buyerFileRangeRes.arrayBuffer());
+    const cc = buyerFileFullRes.headers.get("cache-control") || "";
+    const cd = buyerFileFullRes.headers.get("content-disposition") || "";
+    assert(
+      "Entitled buyer streams bundled PDF (200 %PDF-, 206 Range, inline, no-store, nosniff)",
+      buyerBundledMeta.mode === "BUNDLED_PDF" &&
+        buyerBundledMeta.signedUrl === `/api/user/ebooks/${bundledEb1Id}/pdf/file` &&
+        buyerFileFullRes.status === 200 &&
+        buyerFileFullRes.headers.get("content-type") === "application/pdf" &&
+        buyerFileFullRes.headers.get("x-content-type-options") === "nosniff" &&
+        cc.includes("no-store") &&
+        cd === "inline" &&
+        fullHeader === "%PDF-" &&
+        buyerFileRangeRes.status === 206 &&
+        rangeBytes.byteLength === 64
+    );
   } finally {
     proc.kill();
     await prisma.purchase.deleteMany({ where: { userId: { in: userIds } } }).catch(() => {});
@@ -644,12 +821,13 @@ async function main() {
         where: { id: { in: [courseId, course2Id].filter(Boolean) } },
       }).catch(() => {});
     }
-    if (ebookId || ebook2Id) {
+    if (ebookId || ebook2Id || bundledEb1Id || bundledEb2Id) {
+      const ebIds = [ebookId, ebook2Id, bundledEb1Id, bundledEb2Id].filter(Boolean);
       await prisma.ebookChapter.deleteMany({
-        where: { ebookId: { in: [ebookId, ebook2Id].filter(Boolean) } },
+        where: { ebookId: { in: ebIds } },
       }).catch(() => {});
       await prisma.ebook.deleteMany({
-        where: { id: { in: [ebookId, ebook2Id].filter(Boolean) } },
+        where: { id: { in: ebIds } },
       }).catch(() => {});
     }
     if (categoryId) {

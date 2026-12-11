@@ -64,6 +64,12 @@ const privateCacheHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    "/api/user/ebooks/[id]/pdf": ["./private-assets/pdfs/*.pdf"],
+    "/api/user/ebooks/[id]/pdf/file": ["./private-assets/pdfs/*.pdf"],
+    "/api/admin/media/bundled": ["./private-assets/pdfs/*.pdf"],
+    "/api/admin/ebooks": ["./private-assets/pdfs/*.pdf"],
+  },
   async headers() {
     return [
       {

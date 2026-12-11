@@ -55,8 +55,10 @@ export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerPr
         const pdfjsLib = await import("pdfjs-dist");
         pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
+        const isSameOrigin = typeof data.signedUrl === "string" && data.signedUrl.startsWith("/");
         loadingTask = pdfjsLib.getDocument({
           url: data.signedUrl,
+          withCredentials: isSameOrigin,
           disableAutoFetch: false,
           disableStream: false,
         });

@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkProductEntitlement } from "@/lib/services";
 import { createSignedReadUrl, isPrivateStorageKey, isStorageConfigured } from "@/lib/storage";
+import { extractBundledPdfId, isBundledPdfKey, resolveBundledPdfFile } from "@/lib/bundled-pdfs";
 
 export async function GET(
   _req: NextRequest,
@@ -76,6 +77,28 @@ export async function GET(
       return NextResponse.json(
         { error: "No PDF edition is attached to this eBook." },
         { status: 404, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (isBundledPdfKey(dbEbook.fileKey)) {
+      const bundledId = extractBundledPdfId(dbEbook.fileKey);
+      const resolved = bundledId ? await resolveBundledPdfFile(bundledId) : null;
+      if (!resolved) {
+        return NextResponse.json(
+          { error: "Assigned bundled PDF is unavailable." },
+          { status: 404, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          mode: "BUNDLED_PDF",
+          signedUrl: `/api/user/ebooks/${encodeURIComponent(dbEbook.id)}/pdf/file`,
+          fileName: dbEbook.fileName || resolved.entry.defaultFileName,
+          expiresInSeconds: 300,
+        },
+        { headers: { "Cache-Control": "no-store" } }
       );
     }
 
