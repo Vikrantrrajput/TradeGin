@@ -59,6 +59,7 @@ export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerPr
         loadingTask = pdfjsLib.getDocument({
           url: data.signedUrl,
           withCredentials: isSameOrigin,
+          standardFontDataUrl: "/standard_fonts/",
           disableAutoFetch: false,
           disableStream: false,
         });
@@ -249,8 +250,11 @@ export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerPr
 
       {/* Rendered PDF Page Canvas */}
       <div className="bg-slate-200/70 rounded-3xl p-3 sm:p-6 flex justify-center overflow-x-auto border border-slate-200">
-        <div className="relative shadow-2xl rounded-xl overflow-hidden bg-white">
-          <canvas ref={canvasRef} className="max-w-full h-auto block" />
+        <div className="relative shadow-2xl rounded-xl overflow-hidden bg-white shrink-0 max-w-full">
+          <canvas
+            ref={canvasRef}
+            className={scale > 1.25 ? "block" : "max-w-full h-auto block"}
+          />
           {renderingPage && (
             <div className="absolute inset-0 bg-white/60 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin text-emerald-600" />
