@@ -6,6 +6,12 @@ import {
   isPublicStorageKey,
   resolvePublicMediaUrl,
 } from "@/lib/storage";
+import {
+  extractBundledPdfId,
+  isBundledPdfKey,
+  makeBundledPdfKey,
+  resolveBundledPdfFile,
+} from "@/lib/bundled-pdfs";
 
 export interface ResolvedAssetResult {
   objectKey: string;
@@ -69,6 +75,24 @@ export async function resolveAndBindMediaAsset(params: {
   const trimmed = existingKeyOrUrl?.trim();
   if (!trimmed) return null;
 
+  if (isBundledPdfKey(trimmed)) {
+    if (productType !== "EBOOK" || expectedPurpose !== MediaPurpose.EBOOK_PDF) {
+      throw new Error("Bundled PDFs can only be assigned as eBook PDF documents.");
+    }
+    const bundledId = extractBundledPdfId(trimmed);
+    const resolved = bundledId ? await resolveBundledPdfFile(bundledId) : null;
+    if (!bundledId || !resolved) {
+      throw new Error("Referenced bundled PDF is not registered or unavailable on the server.");
+    }
+    return {
+      objectKey: makeBundledPdfKey(bundledId),
+      publicUrl: null,
+      fileName: resolved.entry.defaultFileName,
+      mimeType: "application/pdf",
+      sizeBytes: resolved.sizeBytes,
+    };
+  }
+
   if (isPrivateStorageKey(trimmed) || isPublicStorageKey(trimmed)) {
     const existing = await prisma.mediaAsset.findUnique({
       where: { objectKey: trimmed },
@@ -100,10 +124,15 @@ export async function resolveAndBindMediaAsset(params: {
     };
   }
 
-  // Legacy external URL (only allowed for external links/embeds/images)
+  // Legacy external URL or internal public cover URL (reject arbitrary local paths)
+  const rawExternal = existingKeyOrUrl?.trim() || "";
+  if (!/^https?:\/\//i.test(rawExternal) && !rawExternal.startsWith("/api/media/public?")) {
+    throw new Error("Invalid media reference. Use an uploaded asset, registered bundled PDF, or HTTPS URL.");
+  }
+
   return {
-    objectKey: trimmed,
-    publicUrl: trimmed,
+    objectKey: rawExternal,
+    publicUrl: rawExternal,
     fileName: null,
     mimeType: null,
     sizeBytes: null,
