@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Eye,
@@ -76,6 +76,25 @@ export function AdminMediaUploader({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [lastSelectedFile, setLastSelectedFile] = useState<File | null>(null);
+  const [storageConfigured, setStorageConfigured] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/uploads/init", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !d) return;
+        const ok = Boolean(d.configured);
+        setStorageConfigured(ok);
+        if (!ok && onUrlChange && (purpose === "EBOOK_COVER" || purpose === "COURSE_THUMBNAIL")) {
+          setShowUrlFallback(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [purpose, onUrlChange]);
 
   const isPrivate = purpose === "EBOOK_PDF" || purpose === "COURSE_VIDEO";
   const isImage = purpose === "EBOOK_COVER" || purpose === "COURSE_THUMBNAIL";
@@ -249,9 +268,9 @@ export function AdminMediaUploader({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={uploading}
+          disabled={uploading || storageConfigured === false}
           onClick={() => inputRef.current?.click()}
-          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 ${accentBtn}`}
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${accentBtn}`}
         >
           {uploading ? (
             <>
@@ -261,7 +280,13 @@ export function AdminMediaUploader({
           ) : (
             <>
               <UploadCloud className="w-3.5 h-3.5" />
-              <span>{hasCurrent ? "Replace From Device" : "Upload From Device"}</span>
+              <span>
+                {storageConfigured === false
+                  ? "Device Upload Unavailable (R2 Off)"
+                  : hasCurrent
+                    ? "Replace From Device"
+                    : "Upload From Device"}
+              </span>
             </>
           )}
         </button>
@@ -299,6 +324,15 @@ export function AdminMediaUploader({
           </>
         )}
       </div>
+
+      {storageConfigured === false && (
+        <div className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-lg">
+          Direct device uploads are disabled because Cloudflare R2 object storage is not configured.
+          {isPrivate
+            ? " Use Bundled PDF Assignment above or contact the developer to bundle new files."
+            : " Enter an HTTPS image URL or a bundled /covers/... path below."}
+        </div>
+      )}
 
       {/* Upload progress bar */}
       {uploading && (

@@ -124,10 +124,14 @@ export async function resolveAndBindMediaAsset(params: {
     };
   }
 
-  // Legacy external URL or internal public cover URL (reject arbitrary local paths)
+  // Legacy external HTTPS URL, internal public media proxy, or bundled public cover image
   const rawExternal = existingKeyOrUrl?.trim() || "";
-  if (!/^https?:\/\//i.test(rawExternal) && !rawExternal.startsWith("/api/media/public?")) {
-    throw new Error("Invalid media reference. Use an uploaded asset, registered bundled PDF, or HTTPS URL.");
+  const isBundledPublicCover =
+    (expectedPurpose === MediaPurpose.EBOOK_COVER || expectedPurpose === MediaPurpose.COURSE_THUMBNAIL) &&
+    /^\/covers\/[a-zA-Z0-9._-]+\.(jpe?g|png|webp)$/i.test(rawExternal) &&
+    !rawExternal.includes("..");
+  if (!/^https?:\/\//i.test(rawExternal) && !rawExternal.startsWith("/api/media/public?") && !isBundledPublicCover) {
+    throw new Error("Invalid media reference. Use an uploaded asset, registered bundled PDF, bundled /covers/ image, or HTTPS URL.");
   }
 
   return {

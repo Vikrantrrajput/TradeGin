@@ -19,6 +19,19 @@ const initUploadSchema = z.object({
   productId: z.string().trim().max(100).optional(),
 });
 
+export async function GET() {
+  const { session, error } = await requireAdmin();
+  if (error || !session?.user?.id) return error!;
+
+  const liveAdminError = await verifyLiveDbAdmin(session.user.id);
+  if (liveAdminError) return liveAdminError;
+
+  return NextResponse.json(
+    { configured: isStorageConfigured() },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { session, error } = await requireAdmin();

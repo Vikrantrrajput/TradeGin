@@ -218,14 +218,7 @@ export default function AdminEbooksPage() {
       pdfFileName: "",
       pdfSizeBytes: null,
       pages: "150",
-      chapters: [
-        {
-          id: "ch-1",
-          title: "Chapter 1: Foundations of Market Structure & Trend",
-          content: "Understanding price action dynamics, auction market theory, and high-probability candlestick setups.",
-          order: 1,
-        },
-      ],
+      chapters: [],
     });
     setIsModalOpen(true);
   };
@@ -258,16 +251,7 @@ export default function AdminEbooksPage() {
       pdfFileName: eb.fileName || "",
       pdfSizeBytes: eb.fileSizeBytes ?? null,
       pages: String(eb.pages || 150),
-      chapters: eb.chapters && eb.chapters.length > 0
-        ? eb.chapters
-        : [
-            {
-              id: "ch-1",
-              title: "Chapter 1: Foundations of Market Structure",
-              content: "Core principles of supply, demand and candlestick mechanics.",
-              order: 1,
-            },
-          ],
+      chapters: Array.isArray(eb.chapters) ? eb.chapters : [],
     });
     setIsModalOpen(true);
   };
@@ -289,7 +273,6 @@ export default function AdminEbooksPage() {
   };
 
   const handleRemoveChapter = (id: string) => {
-    if (formData.chapters.length <= 1) return;
     setFormData({
       ...formData,
       chapters: formData.chapters.filter((ch) => ch.id !== id),
@@ -941,6 +924,11 @@ export default function AdminEbooksPage() {
                   </div>
 
                   <div className="space-y-3">
+                    {formData.chapters.length === 0 && (
+                      <div className="p-4 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                        No web chapters added — customers will read the assigned PDF in the Protected PDF Reader (optional chapters can be added anytime).
+                      </div>
+                    )}
                     {formData.chapters.map((ch, idx) => (
                       <div
                         key={ch.id}
@@ -954,16 +942,14 @@ export default function AdminEbooksPage() {
                             onChange={(e) => handleChapterChange(ch.id, "title", e.target.value)}
                             className="flex-1 px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                           />
-                          {formData.chapters.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveChapter(ch.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                              title="Delete Chapter"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveChapter(ch.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                            title="Delete Chapter"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
 
                         <div>
