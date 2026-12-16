@@ -147,21 +147,21 @@ export default async function HomePage() {
             </div>
 
             {/* Trust Points */}
-            <div className="mt-12 pt-8 border-t border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-center">
+            <div className="mt-10 sm:mt-12 pt-8 border-t border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 text-center">
               <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
-                <div className="text-lg sm:text-xl font-black text-white tracking-tight whitespace-nowrap">Step-by-Step</div>
+                <div className="text-base sm:text-xl font-black text-white tracking-tight">Step-by-Step</div>
                 <div className="text-xs text-slate-400 font-medium mt-1">Beginner Friendly</div>
               </div>
               <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
-                <div className="text-lg sm:text-xl font-black text-emerald-400 tracking-tight whitespace-nowrap">100%</div>
+                <div className="text-base sm:text-xl font-black text-emerald-400 tracking-tight">100%</div>
                 <div className="text-xs text-slate-400 font-medium mt-1">Practical Frameworks</div>
               </div>
               <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
-                <div className="text-lg sm:text-xl font-black text-cyan-400 tracking-tight whitespace-nowrap">Instant</div>
+                <div className="text-base sm:text-xl font-black text-cyan-400 tracking-tight">Instant</div>
                 <div className="text-xs text-slate-400 font-medium mt-1">Lifetime Access</div>
               </div>
               <div className="p-3 sm:p-4 rounded-xl bg-slate-900/40 border border-slate-800/60 flex flex-col items-center justify-center min-h-[84px]">
-                <div className="text-lg sm:text-xl font-black text-amber-400 tracking-tight whitespace-nowrap">Risk-First</div>
+                <div className="text-base sm:text-xl font-black text-amber-400 tracking-tight">Risk-First</div>
                 <div className="text-xs text-slate-400 font-medium mt-1">Disciplined Setups</div>
               </div>
             </div>
@@ -171,26 +171,26 @@ export default async function HomePage() {
 
       {/* Referral Teaser Banner */}
       <section className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white py-8 px-4">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center text-white shrink-0 border border-white/20">
-              <Wallet className="w-7 h-7" />
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-5 sm:gap-6">
+          <div className="flex flex-col sm:flex-row items-center sm:items-center gap-4 text-center sm:text-left">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center text-white shrink-0 border border-white/20">
+              <Wallet className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
             <div>
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-xs font-bold uppercase tracking-wider mb-1">
-                <Flame className="w-3.5 h-3.5 text-amber-300" /> High-Reward Referral Program
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] sm:text-xs font-bold uppercase tracking-wider mb-1.5">
+                <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" /> High-Reward Referral Program
               </div>
-              <h3 className="text-xl sm:text-2xl font-bold">
+              <h3 className="text-lg sm:text-2xl font-bold leading-snug">
                 Earn ₹100 – ₹200 on every friend you invite!
               </h3>
-              <p className="text-sm text-emerald-100">
+              <p className="text-xs sm:text-sm text-emerald-100 mt-1">
                 Share your unique code. When they buy their first eBook or Course, earnings credit to your wallet for instant UPI withdrawal.
               </p>
             </div>
           </div>
           <Link
             href="/signup"
-            className="shrink-0 inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-emerald-900 font-bold hover:bg-emerald-50 transition-colors shadow-md"
+            className="w-full md:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-white text-emerald-900 font-bold hover:bg-emerald-50 transition-colors shadow-md text-sm"
           >
             Get Referral Link <ArrowRight className="w-4 h-4" />
           </Link>

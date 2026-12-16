@@ -125,7 +125,7 @@ export default function UserOrdersPage() {
             return (
               <div
                 key={order.id}
-                className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-sm hover:border-slate-300 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+                className="bg-white rounded-2xl p-4 sm:p-6 border border-slate-200/90 shadow-sm hover:border-slate-300 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6"
               >
                 {/* Left: Product Info */}
                 <div className="flex items-start gap-4">
@@ -151,9 +151,9 @@ export default function UserOrdersPage() {
                       {order.productTitle}
                     </h3>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 font-mono">
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-slate-500 font-mono">
                       {order.razorpayPaymentId && (
-                        <span>Txn: {order.razorpayPaymentId}</span>
+                        <span className="break-all">Txn: {order.razorpayPaymentId}</span>
                       )}
                       {order.couponCode && (
                         <span className="inline-flex items-center gap-1 text-emerald-700 font-sans font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">

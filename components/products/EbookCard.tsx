@@ -50,21 +50,21 @@ export function EbookCard({
         )}
 
         {/* Badges */}
-        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10">
-          {category && (
-            <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-900/80 text-white backdrop-blur-md border border-white/10">
-              {category.name}
-            </span>
-          )}
-          {featured && (
-            <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/90 text-slate-950 backdrop-blur-md font-medium">
-              Featured
-            </span>
-          )}
-        </div>
+        <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 z-10 pointer-events-none">
+          <div className="flex flex-wrap gap-1.5 min-w-0">
+            {category && (
+              <span className="px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-full bg-slate-900/80 text-white backdrop-blur-md border border-white/10 truncate max-w-[140px] sm:max-w-none">
+                {category.name}
+              </span>
+            )}
+            {featured && (
+              <span className="px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-full bg-amber-500/90 text-slate-950 backdrop-blur-md">
+                Featured
+              </span>
+            )}
+          </div>
 
-        <div className="absolute top-3 right-3 z-10">
-          <span className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-full bg-emerald-500/90 text-white backdrop-blur-md">
+          <span className="flex items-center gap-1 px-2.5 py-1 text-[11px] sm:text-xs font-bold rounded-full bg-emerald-500/90 text-white backdrop-blur-md shrink-0">
             <ShieldCheck className="w-3.5 h-3.5" /> Instant Access
           </span>
         </div>
@@ -72,7 +72,7 @@ export function EbookCard({
 
       {/* Content */}
       <div className="flex flex-col flex-1 p-5">
-        <div className="flex items-center gap-2 text-xs text-slate-500 mb-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mb-2">
           <span className="flex items-center gap-1 text-amber-500 font-semibold">
             <Star className="w-3.5 h-3.5 fill-current" /> 4.9
           </span>

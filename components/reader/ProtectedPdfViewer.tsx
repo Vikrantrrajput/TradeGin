@@ -191,60 +191,64 @@ export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerPr
       onContextMenu={(e) => e.preventDefault()}
     >
       {/* Protected PDF Controls Bar (explicitly NO Download & NO Print buttons) */}
-      <div className="bg-white border border-slate-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20 shadow-xs">
-        <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-          <Lock className="w-3.5 h-3.5 text-emerald-600" />
-          <span className="truncate max-w-[180px] sm:max-w-xs">{ebookTitle} — Protected Reader</span>
+      <div className="bg-white border border-slate-200 rounded-2xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 sticky top-14 sm:top-16 z-20 shadow-xs">
+        <div className="flex items-center gap-2 text-xs font-bold text-slate-700 min-w-0 max-w-full">
+          <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <span className="truncate max-w-[230px] sm:max-w-xs">{ebookTitle} — Protected Reader</span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={pageNumber <= 1 || renderingPage}
-            onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-            aria-label="Previous Page"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              disabled={pageNumber <= 1 || renderingPage}
+              onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+              className="p-2 sm:p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center"
+              aria-label="Previous Page"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
 
-          <span className="text-xs font-mono font-bold text-slate-700 px-1">
-            Page {pageNumber} / {numPages}
-          </span>
+            <span className="text-[11px] sm:text-xs font-mono font-bold text-slate-700 px-1 whitespace-nowrap">
+              {pageNumber} / {numPages}
+            </span>
 
-          <button
-            type="button"
-            disabled={pageNumber >= numPages || renderingPage}
-            onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
-            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-            aria-label="Next Page"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              disabled={pageNumber >= numPages || renderingPage}
+              onClick={() => setPageNumber((p) => Math.min(numPages, p + 1))}
+              className="p-2 sm:p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center"
+              aria-label="Next Page"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
 
-          <div className="h-4 w-px bg-slate-200 mx-1" />
+          <div className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:block" />
 
-          <button
-            type="button"
-            disabled={scale <= 0.75}
-            onClick={() => setScale((s) => Math.max(0.75, Number((s - 0.2).toFixed(2))))}
-            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-            aria-label="Zoom Out"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <span className="text-[11px] font-bold text-slate-500 w-10 text-center">
-            {Math.round(scale * 100)}%
-          </span>
-          <button
-            type="button"
-            disabled={scale >= 2.2}
-            onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.2).toFixed(2))))}
-            className="p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40"
-            aria-label="Zoom In"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              disabled={scale <= 0.75}
+              onClick={() => setScale((s) => Math.max(0.75, Number((s - 0.2).toFixed(2))))}
+              className="p-2 sm:p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center"
+              aria-label="Zoom Out"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="text-[11px] font-bold text-slate-500 w-9 sm:w-10 text-center tabular-nums">
+              {Math.round(scale * 100)}%
+            </span>
+            <button
+              type="button"
+              disabled={scale >= 2.2}
+              onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.2).toFixed(2))))}
+              className="p-2 sm:p-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 disabled:opacity-40 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center"
+              aria-label="Zoom In"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
 

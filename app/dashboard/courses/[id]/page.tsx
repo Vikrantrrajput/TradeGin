@@ -174,22 +174,25 @@ export default function CourseLearningPlayerPage() {
     <ContentProtectionShield contentTitle={courseTitle}>
       <div className="bg-slate-900 min-h-screen text-slate-100 flex flex-col">
         {/* Top Navbar */}
-        <header className="bg-slate-950 border-b border-slate-800 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-40">
-          <div className="flex items-center gap-4">
+        <header className="bg-slate-950 border-b border-slate-800 px-3 sm:px-6 py-3 flex items-center justify-between gap-2 sticky top-0 z-40">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1">
             <Link
               href="/dashboard/library"
-              className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-white transition-colors"
+              className="flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-white transition-colors shrink-0 py-1"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Back to Library</span>
             </Link>
-            <div className="h-4 w-px bg-slate-800 hidden sm:block" />
-            <h1 className="text-xs sm:text-sm font-bold text-white truncate max-w-xs sm:max-w-md">
+            <div className="h-4 w-px bg-slate-800 hidden sm:block shrink-0" />
+            <h1 className="text-xs sm:text-sm font-bold text-white truncate min-w-0">
               {courseTitle}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="flex sm:hidden items-center gap-1.5 text-[11px] font-bold text-emerald-400 bg-slate-900 px-2 py-1 rounded-lg border border-slate-800">
+              <span>{progressPercentage}%</span>
+            </div>
             <div className="hidden sm:flex items-center gap-2 text-xs">
               <span className="text-slate-400">Progress:</span>
               <span className="text-emerald-400 font-bold">{progressPercentage}%</span>

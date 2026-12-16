@@ -114,7 +114,7 @@ export default function AdminSettingsPage() {
   };
 
   return (
-    <div className="space-y-8 max-w-4xl p-6 md:p-8 font-sans">
+    <div className="space-y-6 sm:space-y-8 max-w-4xl font-sans">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-slate-500 text-sm font-medium mb-1">

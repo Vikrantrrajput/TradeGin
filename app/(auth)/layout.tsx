@@ -9,7 +9,7 @@ export default function AuthLayout({
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-50 font-sans">
       {/* Left Column: Form Container */}
-      <div className="flex flex-col justify-between p-6 sm:p-12 lg:p-16">
+      <div className="flex flex-col justify-between p-4 sm:p-12 lg:p-16">
         <div>
           <Link href="/" className="inline-flex items-center gap-2 group">
             <div className="w-9 h-9 bg-emerald-600 rounded-xl flex items-center justify-center text-white group-hover:bg-emerald-700 transition-colors shadow-sm">
@@ -21,7 +21,7 @@ export default function AuthLayout({
           </Link>
         </div>
 
-        <div className="w-full max-w-md mx-auto my-12">
+        <div className="w-full max-w-md mx-auto my-8 sm:my-12">
           {children}
         </div>
 

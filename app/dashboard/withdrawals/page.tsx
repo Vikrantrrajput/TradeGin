@@ -271,11 +271,11 @@ export default function WithdrawalsPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
                     Amount to Withdraw (in ₹)
                   </label>
-                  <div className={`flex items-center gap-1.5 ${withdrawalsEnabled ? "" : "opacity-50"}`}>
+                  <div className={`flex flex-wrap items-center gap-1.5 ${withdrawalsEnabled ? "" : "opacity-50"}`}>
                     <button
                       type="button"
                       disabled={!withdrawalsEnabled || balance < 500}

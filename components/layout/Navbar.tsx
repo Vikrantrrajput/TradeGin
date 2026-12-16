@@ -181,7 +181,7 @@ export function Navbar() {
 
         {/* Mobile Menu */}
         {mobileOpen && (
-          <div className="md:hidden bg-white border-t border-slate-100 py-4 px-2">
+          <div className="md:hidden bg-white border-t border-slate-100 py-4 px-3 max-h-[calc(100vh-4rem)] overflow-y-auto shadow-lg">
             <div className="flex flex-col gap-1">
               {navLinks.map((link) => (
                 <Link
