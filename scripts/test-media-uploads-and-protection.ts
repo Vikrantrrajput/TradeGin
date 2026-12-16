@@ -725,7 +725,34 @@ async function main() {
       invalidBundledCreate.status === 400
     );
 
-    // Admin creates eBook 1 (assigned 'strategy' PDF) and eBook 2 (assigned 'ebook' PDF)
+    const [anonInitGet, userInitGet, adminInitGet, badCoverCreate] = await Promise.all([
+      fetch(`${base}/api/admin/uploads/init`),
+      fetch(`${base}/api/admin/uploads/init`, { headers: { cookie: unpurchCookie } }),
+      fetch(`${base}/api/admin/uploads/init`, { headers: { cookie: adminCookie } }),
+      fetch(`${base}/api/admin/ebooks`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({
+          title: `Bad Cover Path ${runTag}`,
+          shortDescription: "Attempt to pass path traversal cover image.",
+          description: "Must be rejected by bundled cover path sanitization.",
+          price: 299,
+          category: cat.name,
+          coverImage: "/covers/../../secret.png",
+        }),
+      }),
+    ]);
+    const adminInitJson = (await adminInitGet.json()) as { configured?: boolean };
+    assert(
+      "Upload status GET enforces ADMIN (401/403/200 configured=false) & rejects traversal /covers path (400)",
+      anonInitGet.status === 401 &&
+        userInitGet.status === 403 &&
+        adminInitGet.status === 200 &&
+        adminInitJson.configured === false &&
+        badCoverCreate.status === 400
+    );
+
+    // Admin creates eBook 1 (PDF-only with 0 chapters & bundled /covers/... image) and eBook 2 (assigned 'ebook' PDF)
     const [createB1Res, createB2Res] = await Promise.all([
       fetch(`${base}/api/admin/ebooks`, {
         method: "POST",
@@ -736,8 +763,10 @@ async function main() {
           description: "Full strategy playbook delivered securely through bundled server streaming.",
           price: 499,
           category: cat.name,
+          coverImage: "/covers/strategy-cover.jpg",
           fileKey: "bundled:strategy",
           pages: 12,
+          chapters: [],
         }),
       }),
       fetch(`${base}/api/admin/ebooks`, {
