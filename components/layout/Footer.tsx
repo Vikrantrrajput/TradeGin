@@ -166,12 +166,17 @@ export function Footer() {
         </div>
 
         {/* Bottom bar */}
-        <div className="border-t border-slate-800 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-xs text-slate-500">
-            © {new Date().getFullYear()} TradeGin. All rights reserved.
-          </p>
-          <p className="text-xs text-slate-500">
-            Built for traders. Designed for growth.
+        <div className="border-t border-slate-800 py-8 space-y-3">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+            <p className="text-xs text-slate-500">
+              © {new Date().getFullYear()} TradeGin. All rights reserved.
+            </p>
+            <p className="text-xs text-slate-500">
+              Built for traders. Designed for growth.
+            </p>
+          </div>
+          <p className="text-[11px] text-slate-500/80 text-center">
+            Developed by vikizcode💚
           </p>
         </div>
       </div>
