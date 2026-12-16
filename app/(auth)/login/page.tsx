@@ -55,7 +55,7 @@ function LoginForm() {
   };
 
   return (
-    <div className="bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xl">
+    <div className="bg-white rounded-3xl p-5 sm:p-10 border border-slate-200/80 shadow-xl">
       <div className="mb-6">
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
           Welcome Back
@@ -110,12 +110,12 @@ function LoginForm() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full pl-10 pr-11 py-3 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+              className="w-full pl-10 pr-12 py-3 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
             >
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>

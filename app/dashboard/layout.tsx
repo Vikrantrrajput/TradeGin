@@ -73,7 +73,7 @@ export default function DashboardLayout({
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row font-sans">
       {/* Mobile Top Header */}
-      <header className="md:hidden flex items-center justify-between px-4 py-3.5 bg-slate-900 text-white sticky top-0 z-40">
+      <header className="md:hidden flex items-center justify-between px-4 py-3 bg-slate-900 text-white sticky top-0 z-40">
         <Link href="/" className="flex items-center gap-2">
           <div className="w-7 h-7 bg-emerald-600 rounded-lg flex items-center justify-center">
             <TrendingUp className="w-4 h-4 text-white" />
@@ -82,21 +82,32 @@ export default function DashboardLayout({
         </Link>
 
         <button
+          type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+          className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+          aria-label="Toggle dashboard menu"
         >
           {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
         </button>
       </header>
 
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+        className={`fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw] bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
           }`}
       >
-        <div>
+        <div className="flex-1 flex flex-col min-h-0">
           {/* Brand */}
-          <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800/80">
+          <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800/80 shrink-0">
             <Link href="/" className="flex items-center gap-2 group">
               <div className="w-8 h-8 bg-emerald-600 rounded-xl flex items-center justify-center text-white group-hover:bg-emerald-500 transition-colors">
                 <TrendingUp className="w-5 h-5" />
@@ -106,15 +117,17 @@ export default function DashboardLayout({
               </span>
             </Link>
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden text-slate-400 hover:text-white"
+              className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-900"
+              aria-label="Close dashboard menu"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* User info snippet */}
-          <div className="p-4 mx-3 my-4 rounded-2xl bg-slate-900 border border-slate-800">
+          <div className="p-4 mx-3 my-4 rounded-2xl bg-slate-900 border border-slate-800 shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-full bg-emerald-600/30 text-emerald-400 flex items-center justify-center font-bold text-xs uppercase border border-emerald-500/30">
                 {session?.user?.name ? session.user.name.charAt(0) : "U"}
@@ -131,7 +144,7 @@ export default function DashboardLayout({
           </div>
 
           {/* Nav links */}
-          <nav className="px-3 space-y-1">
+          <nav className="px-3 space-y-1 flex-1 overflow-y-auto pb-4">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = isActive(item);

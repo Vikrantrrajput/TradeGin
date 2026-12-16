@@ -56,29 +56,40 @@ export default function AdminLayout({
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col md:flex-row font-sans text-slate-800">
       {/* Mobile Top Header */}
-      <header className="md:hidden flex items-center justify-between px-4 py-3.5 bg-slate-950 text-white sticky top-0 z-40">
+      <header className="md:hidden flex items-center justify-between px-4 py-3 bg-slate-950 text-white sticky top-0 z-40">
         <div className="flex items-center gap-2">
           <ShieldAlert className="w-5 h-5 text-amber-400" />
           <span className="font-bold text-base">TradeGin <span className="text-amber-400">Admin</span></span>
         </div>
 
         <button
+          type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-1.5 rounded-lg text-slate-300 hover:text-white"
+          className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800"
+          aria-label="Toggle admin menu"
         >
           {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
         </button>
       </header>
 
+      {/* Mobile Sidebar Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Admin Sidebar Navigation */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 max-w-[85vw] bg-slate-950 text-slate-300 transform transition-transform duration-300 ease-in-out md:translate-x-0 md:static flex flex-col justify-between ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div>
+        <div className="flex-1 flex flex-col min-h-0">
           {/* Header */}
-          <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800/80">
+          <div className="h-16 flex items-center justify-between px-6 border-b border-slate-800/80 shrink-0">
             <Link href="/admin" className="flex items-center gap-2">
               <div className="w-8 h-8 bg-amber-500 rounded-xl flex items-center justify-center text-slate-950 font-black">
                 A
@@ -92,10 +103,18 @@ export default function AdminLayout({
                 </span>
               </div>
             </Link>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-900"
+              aria-label="Close admin menu"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
           {/* Navigation Links */}
-          <nav className="p-3 space-y-1">
+          <nav className="p-3 space-y-1 flex-1 overflow-y-auto">
             {adminNavItems.map((item) => {
               const Icon = item.icon;
               const active = isActive(item);

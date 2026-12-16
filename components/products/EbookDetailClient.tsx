@@ -94,12 +94,12 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
     <div className="bg-slate-50 min-h-screen py-8 md:py-12">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-xs text-slate-500 mb-8">
-          <Link href="/" className="hover:text-slate-900">Home</Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <Link href="/ebooks" className="hover:text-slate-900">eBooks</Link>
-          <ChevronRight className="w-3.5 h-3.5" />
-          <span className="text-slate-900 font-medium truncate max-w-xs">{ebook.title}</span>
+        <nav className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs text-slate-500 mb-6 sm:mb-8">
+          <Link href="/" className="hover:text-slate-900 shrink-0">Home</Link>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <Link href="/ebooks" className="hover:text-slate-900 shrink-0">eBooks</Link>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <span className="text-slate-900 font-medium truncate min-w-0 max-w-[200px] sm:max-w-xs">{ebook.title}</span>
         </nav>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
@@ -268,12 +268,12 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
                     placeholder="Enter promo coupon code"
                     value={couponCode}
                     onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 uppercase font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-w-0 px-3 py-2.5 text-xs rounded-xl border border-slate-200 uppercase font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     onClick={handleApplyCoupon}
                     type="button"
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors"
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors shrink-0"
                   >
                     Apply
                   </button>

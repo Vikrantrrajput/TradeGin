@@ -59,14 +59,14 @@ export function CourseCard({
         </div>
 
         {/* Badges */}
-        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 z-10">
+        <div className="absolute top-3 left-3 right-3 flex flex-wrap gap-1.5 z-10 pointer-events-none">
           {category && (
-            <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-900/80 text-white backdrop-blur-md border border-white/10">
+            <span className="px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-full bg-slate-900/80 text-white backdrop-blur-md border border-white/10 truncate max-w-[160px] sm:max-w-none">
               {category.name}
             </span>
           )}
           {featured && (
-            <span className="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/90 text-slate-950 backdrop-blur-md font-medium">
+            <span className="px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded-full bg-amber-500/90 text-slate-950 backdrop-blur-md">
               Featured
             </span>
           )}
@@ -81,7 +81,7 @@ export function CourseCard({
 
       {/* Content */}
       <div className="flex flex-col flex-1 p-5">
-        <div className="flex items-center gap-2 text-xs text-slate-500 mb-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mb-2">
           <span className="flex items-center gap-1 text-amber-500 font-semibold">
             <Star className="w-3.5 h-3.5 fill-current" /> 4.95
           </span>

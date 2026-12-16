@@ -390,7 +390,7 @@ export default function AdminEbooksPage() {
   };
 
   return (
-    <div className="space-y-8 p-6 md:p-8 font-sans">
+    <div className="space-y-6 sm:space-y-8 font-sans">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-slate-500 text-sm font-medium mb-1">
@@ -552,11 +552,11 @@ export default function AdminEbooksPage() {
             </div>
 
             {/* Modal Tab Selector */}
-            <div className="flex border-b border-slate-100 px-6 bg-slate-50/30">
+            <div className="flex border-b border-slate-100 px-3 sm:px-6 bg-slate-50/30 overflow-x-auto whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => setActiveFormTab("details")}
-                className={`py-3 px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                className={`py-3 px-3 sm:px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-1.5 sm:gap-2 shrink-0 ${
                   activeFormTab === "details"
                     ? "border-emerald-600 text-emerald-700 bg-white"
                     : "border-transparent text-slate-500 hover:text-slate-900"
@@ -568,7 +568,7 @@ export default function AdminEbooksPage() {
               <button
                 type="button"
                 onClick={() => setActiveFormTab("pdf")}
-                className={`py-3 px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                className={`py-3 px-3 sm:px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-1.5 sm:gap-2 shrink-0 ${
                   activeFormTab === "pdf"
                     ? "border-emerald-600 text-emerald-700 bg-white"
                     : "border-transparent text-slate-500 hover:text-slate-900"
@@ -580,7 +580,7 @@ export default function AdminEbooksPage() {
               <button
                 type="button"
                 onClick={() => setActiveFormTab("chapters")}
-                className={`py-3 px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+                className={`py-3 px-3 sm:px-4 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-1.5 sm:gap-2 shrink-0 ${
                   activeFormTab === "chapters"
                     ? "border-emerald-600 text-emerald-700 bg-white"
                     : "border-transparent text-slate-500 hover:text-slate-900"
@@ -592,7 +592,7 @@ export default function AdminEbooksPage() {
             </div>
 
             {/* Modal Body */}
-            <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 flex-1">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
                   <XCircle className="w-4 h-4 shrink-0" />

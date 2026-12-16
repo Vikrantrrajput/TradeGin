@@ -40,10 +40,12 @@ body {
   color: var(--foreground);
   font-family: var(--font-inter);
   font-feature-settings: "rlig" 1, "calt" 1;
+  overflow-x: clip;
 }
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 /* Custom Scrollbars */

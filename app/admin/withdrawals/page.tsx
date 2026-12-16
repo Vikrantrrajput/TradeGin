@@ -183,7 +183,7 @@ export default function AdminWithdrawalsPage() {
             Strict two-step manual settlement workflow: PENDING &rarr; APPROVED &rarr; PAID (UTR verified), with atomic ledger reservation &amp; release.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
               withdrawalsEnabled
@@ -510,7 +510,7 @@ export default function AdminWithdrawalsPage() {
                                   />
                                   I attest that the bank/UPI statement confirms funds were NOT debited / were returned.
                                 </label>
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
                                     disabled={actionLoading === w.id}
@@ -562,7 +562,7 @@ export default function AdminWithdrawalsPage() {
                                 }
                                 className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
                               />
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
                                   disabled={actionLoading === w.id}

@@ -77,7 +77,7 @@ function SignupForm() {
   };
 
   return (
-    <div className="bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-xl">
+    <div className="bg-white rounded-3xl p-5 sm:p-10 border border-slate-200/80 shadow-xl">
       <div className="mb-8">
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
           Create Account
