@@ -1,34 +1,66 @@
 "use client";
 
 import { useState } from "react";
-import { Mail, Phone, MapPin, Send, MessageSquare, CheckCircle2 } from "lucide-react";
+import { Mail, Phone, Send, MessageSquare, CheckCircle2 } from "lucide-react";
 
 export default function ContactPage() {
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedMessage, setSubmittedMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [website, setWebsite] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !message) return;
+    if (loading) return;
+
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
+    const trimmedSubject = subject.trim();
+    const trimmedMessage = message.trim();
+
+    if (trimmedName.length < 2 || !trimmedEmail || trimmedSubject.length < 3 || trimmedMessage.length < 10) {
+      setError("Please fill in your name, valid email, subject (3+ chars), and message (10+ chars).");
+      return;
+    }
+
     setError("");
     setLoading(true);
     try {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, subject, message }),
+        body: JSON.stringify({
+          name: trimmedName,
+          email: trimmedEmail,
+          phone: trimmedPhone || undefined,
+          subject: trimmedSubject,
+          message: trimmedMessage,
+          website,
+        }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Unable to send inquiry. Please try again.");
+      if (!res.ok || !data?.success) {
+        setError(data?.error || "Unable to send inquiry. Please try again.");
         return;
       }
-      setSubmitted(true);
+
+      // Clear form fields only after verified database persistence
+      setName("");
+      setEmail("");
+      setPhone("");
+      setSubject("");
+      setMessage("");
+      setWebsite("");
+      setSubmittedMessage(
+        data.message ||
+          "Thank you for contacting TradeGin! Your message has been received. Our team will get back to you shortly."
+      );
     } catch {
       setError("Network error while submitting your inquiry. Please try again.");
     } finally {
@@ -95,18 +127,19 @@ export default function ContactPage() {
           </div>
 
           {/* Form */}
-          <div className="md:col-span-2 bg-white rounded-3xl p-8 sm:p-10 border border-slate-200/80 shadow-sm">
-            {submitted ? (
+          <div className="md:col-span-2 bg-white rounded-3xl p-6 sm:p-10 border border-slate-200/80 shadow-sm">
+            {submittedMessage ? (
               <div className="py-12 text-center">
                 <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4">
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
                 <h3 className="text-2xl font-bold text-slate-900 mb-2">Message Sent Successfully!</h3>
-                <p className="text-slate-600 max-w-md mx-auto text-sm">
-                  Thank you for reaching out. A TradeGin academic coordinator will review your inquiry and respond to <strong>{email}</strong> shortly.
+                <p className="text-slate-600 max-w-md mx-auto text-sm leading-relaxed">
+                  {submittedMessage}
                 </p>
                 <button
-                  onClick={() => setSubmitted(false)}
+                  type="button"
+                  onClick={() => setSubmittedMessage("")}
                   className="mt-6 px-6 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors"
                 >
                   Send Another Message
@@ -122,6 +155,20 @@ export default function ContactPage() {
                   </div>
                 )}
 
+                {/* Bot trap field hidden from assistive & visual users */}
+                <div className="sr-only" aria-hidden="true">
+                  <label htmlFor="contact-website">Website</label>
+                  <input
+                    id="contact-website"
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                  />
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -130,6 +177,8 @@ export default function ContactPage() {
                     <input
                       type="text"
                       required
+                      minLength={2}
+                      maxLength={100}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="e.g. Rahul Sharma"
@@ -143,6 +192,7 @@ export default function ContactPage() {
                     <input
                       type="email"
                       required
+                      maxLength={150}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="e.g. rahul@gmail.com"
@@ -151,18 +201,35 @@ export default function ContactPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                    Subject
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="e.g. Question regarding Options Playbook"
-                    className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Subject
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={200}
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      placeholder="e.g. Question regarding Options Playbook"
+                      className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Phone Number <span className="text-slate-400 font-normal normal-case">(Optional)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      maxLength={25}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="e.g. +91 98765 43210"
+                      className="w-full px-4 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -172,6 +239,8 @@ export default function ContactPage() {
                   <textarea
                     rows={5}
                     required
+                    minLength={10}
+                    maxLength={2000}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="Tell us what you need assistance with..."
