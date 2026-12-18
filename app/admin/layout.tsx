@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -21,11 +21,13 @@ import {
   Share2,
   FolderTree,
   FileText,
+  Inbox,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 
 const adminNavItems = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+  { href: "/admin/inbox", label: "Inbox", icon: Inbox, showUnreadBadge: true },
   { href: "/admin/users", label: "Users & Profiles", icon: Users },
   { href: "/admin/ebooks", label: "eBooks Management", icon: BookOpen },
   { href: "/admin/courses", label: "Courses Management", icon: GraduationCap },
@@ -47,6 +49,31 @@ export default function AdminLayout({
   const pathname = usePathname();
   const { data: session } = useSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [unreadInboxCount, setUnreadInboxCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    const loadUnread = async () => {
+      try {
+        const res = await fetch("/api/admin/inbox?summaryOnly=1", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data?.success && typeof data?.counts?.unread === "number") {
+          setUnreadInboxCount(data.counts.unread);
+        }
+      } catch {}
+    };
+
+    void loadUnread();
+    const handleInboxEvent = () => {
+      void loadUnread();
+    };
+    window.addEventListener("tradegin:inbox-updated", handleInboxEvent);
+    return () => {
+      active = false;
+      window.removeEventListener("tradegin:inbox-updated", handleInboxEvent);
+    };
+  }, [pathname]);
 
   const isActive = (item: (typeof adminNavItems)[0]) => {
     if (item.exact) return pathname === item.href;
@@ -123,14 +150,26 @@ export default function AdminLayout({
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                  className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                     active
                       ? "bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20"
                       : "text-slate-400 hover:text-white hover:bg-slate-900"
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${active ? "text-slate-950" : "text-slate-400"}`} />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? "text-slate-950" : "text-slate-400"}`} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.showUnreadBadge && unreadInboxCount > 0 && (
+                    <span
+                      data-testid="admin-inbox-unread-badge"
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black leading-none shrink-0 ${
+                        active ? "bg-slate-950 text-amber-400" : "bg-amber-500 text-slate-950"
+                      }`}
+                    >
+                      {unreadInboxCount > 99 ? "99+" : unreadInboxCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}

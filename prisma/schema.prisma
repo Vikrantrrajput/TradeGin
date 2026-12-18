@@ -109,6 +109,7 @@ model User {
   passwordResets   PasswordResetToken[]
   auditLogs        AuditLog[]
   mediaAssets      MediaAsset[]
+  contactMessages  ContactMessage[]
 
   @@index([email])
   @@index([referralCode])
@@ -568,5 +569,36 @@ model MediaAsset {
   @@index([ebookId])
   @@index([courseId])
   @@index([lessonId])
+}
+
+enum ContactMessageStatus {
+  UNREAD
+  READ
+  RESOLVED
+}
+
+model ContactMessage {
+  id             String               @id @default(cuid())
+  userId         String?
+  name           String               @db.VarChar(100)
+  email          String               @db.VarChar(150)
+  phone          String?              @db.VarChar(25)
+  subject        String               @db.VarChar(200)
+  message        String               @db.VarChar(2000)
+  status         ContactMessageStatus @default(UNREAD)
+  ipHash         String?              @db.VarChar(64)
+  submissionHash String?              @db.VarChar(64)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  readAt         DateTime?
+  resolvedAt     DateTime?
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+  @@index([userId])
+  @@index([ipHash, createdAt])
+  @@index([submissionHash, createdAt])
 }
 
