@@ -20,10 +20,16 @@ import { CourseCard } from "@/components/products/CourseCard";
 import { StrategyCard } from "@/components/products/StrategyCard";
 import { MarketPulseTicker } from "@/components/layout/MarketPulseTicker";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
+import { getReferralSettings } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  const coursesEnabled = isCoursesModuleEnabled();
+  const { minWithdrawal, ebookAmount, commissionPercent } = await getReferralSettings();
+  const formattedMinWithdrawal = `₹${minWithdrawal.toLocaleString("en-IN")}`;
+
   let featuredEbooks: any[] = [];
   let featuredCourses: any[] = [];
   let featuredStrategies: any[] = [];
@@ -36,12 +42,14 @@ export default async function HomePage() {
         take: 3,
         orderBy: { createdAt: "desc" },
       }),
-      prisma.course.findMany({
-        where: { active: true, featured: true },
-        include: { category: true, lessons: true },
-        take: 2,
-        orderBy: { createdAt: "desc" },
-      }),
+      coursesEnabled
+        ? prisma.course.findMany({
+            where: { active: true, featured: true },
+            include: { category: true, lessons: true },
+            take: 2,
+            orderBy: { createdAt: "desc" },
+          })
+        : Promise.resolve([]),
       prisma.strategy.findMany({
         where: { active: true, featured: true },
         take: 3,
@@ -55,6 +63,7 @@ export default async function HomePage() {
       slug: b.slug,
       shortDescription: b.shortDescription || "",
       price: Number(b.price),
+      coverImage: b.coverImage || null,
       category: {
         name: b.category?.name || "Trading Guide",
         slug: b.category?.slug || "trading-guide",
@@ -69,6 +78,7 @@ export default async function HomePage() {
       slug: c.slug,
       shortDescription: c.shortDescription || "",
       price: Number(c.price),
+      thumbnail: c.thumbnail || null,
       category: {
         name: c.category?.name || "Video Masterclass",
         slug: c.category?.slug || "video-masterclass",
@@ -90,6 +100,10 @@ export default async function HomePage() {
       rules: s.rules || [],
       indicatorBadge: s.indicatorBadge || "Pure Price Action",
       difficulty: s.difficulty as any,
+      price: Number(s.price ?? 0),
+      coverImage: s.coverImage || null,
+      hasPdf: Boolean(s.fileKey),
+      pages: s.pages || null,
     }));
   } catch (err) {
     console.warn("Homepage featured queries skipped:", err);
@@ -132,12 +146,14 @@ export default async function HomePage() {
               >
                 <BookOpen className="w-4 h-4" /> Browse eBooks
               </Link>
-              <Link
-                href="/courses"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm sm:text-base border border-slate-700 transition-all hover:scale-105"
-              >
-                <GraduationCap className="w-4 h-4" /> Explore Courses
-              </Link>
+              {coursesEnabled && (
+                <Link
+                  href="/courses"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-sm sm:text-base border border-slate-700 transition-all hover:scale-105"
+                >
+                  <GraduationCap className="w-4 h-4" /> Explore Courses
+                </Link>
+              )}
               <Link
                 href="/strategies"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 hover:text-white font-semibold text-sm sm:text-base border border-indigo-500/40 transition-all hover:scale-105"
@@ -181,10 +197,10 @@ export default async function HomePage() {
                 <Flame className="w-3.5 h-3.5 text-amber-300 shrink-0" /> High-Reward Referral Program
               </div>
               <h3 className="text-lg sm:text-2xl font-bold leading-snug">
-                Earn ₹100 – ₹200 on every friend you invite!
+                Refer Traders &amp; Earn Rewards Directly to Your Wallet!
               </h3>
               <p className="text-xs sm:text-sm text-emerald-100 mt-1">
-                Share your unique code. When they buy their first eBook or Course, earnings credit to your wallet for instant UPI withdrawal.
+                Share your unique code. When they buy their first eligible {coursesEnabled ? "eBook, Strategy, or Course" : "eBook or paid Strategy"}, commissions credit to your wallet (withdraw from {formattedMinWithdrawal} via UPI).
               </p>
             </div>
           </div>
@@ -244,52 +260,54 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Featured Courses Section */}
-      <section className="py-20 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-12">
-            <div>
-              <span className="text-indigo-600 font-bold text-xs uppercase tracking-wider">
-                Action-Oriented Video Classes
-              </span>
-              <h2 className="text-3xl sm:text-4xl font-black text-slate-900 mt-1">
-                Comprehensive Video Courses
-              </h2>
-              <p className="text-slate-600 mt-2 max-w-xl">
-                HD video lessons with actionable rules, real chart case studies, and lifetime dashboard access.
-              </p>
-            </div>
-            <Link
-              href="/courses"
-              className="mt-4 md:mt-0 inline-flex items-center gap-1.5 text-indigo-600 font-bold hover:text-indigo-700 group"
-            >
-              View all courses <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-            </Link>
-          </div>
-
-          {featuredCourses.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              {featuredCourses.map((course) => (
-                <CourseCard key={course.id} {...course} />
-              ))}
-            </div>
-          ) : (
-            <div className="bg-slate-50 rounded-2xl p-8 sm:p-12 text-center border border-slate-200/80 shadow-sm max-w-xl mx-auto">
-              <GraduationCap className="w-10 h-10 text-indigo-600 mx-auto mb-3" />
-              <h3 className="text-lg font-bold text-slate-900 mb-1">New Courses Coming Soon</h3>
-              <p className="text-xs text-slate-500 mb-4">
-                Action-oriented video curriculums are currently being prepared by veteran traders.
-              </p>
+      {/* Featured Courses Section (Feature-Flagged) */}
+      {coursesEnabled && (
+        <section className="py-20 bg-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between mb-12">
+              <div>
+                <span className="text-indigo-600 font-bold text-xs uppercase tracking-wider">
+                  Action-Oriented Video Classes
+                </span>
+                <h2 className="text-3xl sm:text-4xl font-black text-slate-900 mt-1">
+                  Comprehensive Video Courses
+                </h2>
+                <p className="text-slate-600 mt-2 max-w-xl">
+                  HD video lessons with actionable rules, real chart case studies, and lifetime dashboard access.
+                </p>
+              </div>
               <Link
                 href="/courses"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700"
+                className="mt-4 md:mt-0 inline-flex items-center gap-1.5 text-indigo-600 font-bold hover:text-indigo-700 group"
               >
-                Browse All Courses <ChevronRight className="w-3.5 h-3.5" />
+                View all courses <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </Link>
             </div>
-          )}
-        </div>
-      </section>
+
+            {featuredCourses.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                {featuredCourses.map((course) => (
+                  <CourseCard key={course.id} {...course} />
+                ))}
+              </div>
+            ) : (
+              <div className="bg-slate-50 rounded-2xl p-8 sm:p-12 text-center border border-slate-200/80 shadow-sm max-w-xl mx-auto">
+                <GraduationCap className="w-10 h-10 text-indigo-600 mx-auto mb-3" />
+                <h3 className="text-lg font-bold text-slate-900 mb-1">New Courses Coming Soon</h3>
+                <p className="text-xs text-slate-500 mb-4">
+                  Action-oriented video curriculums are currently being prepared by veteran traders.
+                </p>
+                <Link
+                  href="/courses"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-700"
+                >
+                  Browse All Courses <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Featured Strategies Section */}
       <section className="py-20 bg-slate-900 text-white relative overflow-hidden">
@@ -332,6 +350,10 @@ export default async function HomePage() {
                   rules={s.rules}
                   indicatorBadge={s.indicatorBadge}
                   difficulty={s.difficulty}
+                  price={s.price}
+                  coverImage={s.coverImage}
+                  hasPdf={s.hasPdf}
+                  pages={s.pages}
                 />
               ))}
             </div>
@@ -444,7 +466,7 @@ export default async function HomePage() {
               </div>
               <h3 className="text-xl font-bold text-slate-900 mb-2">Friend Completes Order</h3>
               <p className="text-slate-600 text-sm leading-relaxed">
-                When your friend registers using your link and purchases their first eligible trading eBook or course, your reward triggers automatically.
+                When your friend registers using your link and purchases their first eligible {coursesEnabled ? "eBook, Strategy, or Course" : "trading eBook or Strategy"}, your reward triggers automatically.
               </p>
             </div>
 
@@ -454,7 +476,7 @@ export default async function HomePage() {
               </div>
               <h3 className="text-xl font-bold text-slate-900 mb-2">Withdraw to UPI</h3>
               <p className="text-slate-600 text-sm leading-relaxed">
-                Reach the minimum balance (₹500) and request a payout directly to any valid Indian UPI ID (Google Pay, PhonePe, Paytm).
+                Reach the minimum balance ({formattedMinWithdrawal}) and request a payout directly to any valid Indian UPI ID (Google Pay, PhonePe, Paytm).
               </p>
             </div>
           </div>
@@ -476,10 +498,10 @@ export default async function HomePage() {
           <div className="space-y-4">
             <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200/70">
               <h4 className="text-base font-bold text-slate-900 mb-2">
-                How do I access my purchased eBooks and courses?
+                How do I access my purchased {coursesEnabled ? "eBooks and courses" : "eBooks and strategies"}?
               </h4>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Immediately after completing payment via our secure checkout, your products are automatically unlocked in your personal TradeGin Library. You can read eBooks directly in your web browser and stream video masterclasses on any device.
+                Immediately after completing payment via our secure checkout, your products are automatically unlocked in your personal TradeGin Library. You can read eBooks and strategy PDFs directly inside our protected browser reader on any device.
               </p>
             </div>
 
@@ -488,7 +510,7 @@ export default async function HomePage() {
                 How do referral rewards and UPI withdrawals work?
               </h4>
               <p className="text-sm text-slate-600 leading-relaxed">
-                For every new user who signs up with your link and buys their first product, you receive ₹100 for an eBook or ₹200 for a Course. Once your wallet reaches ₹500, enter your UPI ID in the Withdrawals tab. Payouts are verified and processed promptly.
+                For every new user who signs up with your link and completes an eligible purchase, you earn {commissionPercent}% commission (or applicable category reward, e.g. ₹{ebookAmount.toLocaleString("en-IN")}). Once your wallet reaches {formattedMinWithdrawal}, enter your UPI ID in the Withdrawals tab. Payouts are verified and processed promptly.
               </p>
             </div>
 

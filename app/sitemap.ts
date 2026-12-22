@@ -1,15 +1,17 @@
 import { MetadataRoute } from "next";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://tradegin.netlify.app";
+  const coursesEnabled = isCoursesModuleEnabled();
 
   const staticRoutes: MetadataRoute.Sitemap = [
     "",
     "/ebooks",
-    "/courses",
+    ...(coursesEnabled ? ["/courses"] : []),
     "/strategies",
     "/blog",
     "/categories",
@@ -27,7 +29,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   try {
-    const [categories, ebooks, courses, articles] = await Promise.all([
+    const [categories, ebooks, strategies, courses, articles] = await Promise.all([
       prisma.category.findMany({
         where: { active: true },
         select: { slug: true, updatedAt: true },
@@ -36,10 +38,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         where: { active: true },
         select: { slug: true, updatedAt: true },
       }),
-      prisma.course.findMany({
+      prisma.strategy.findMany({
         where: { active: true },
         select: { slug: true, updatedAt: true },
       }),
+      coursesEnabled
+        ? prisma.course.findMany({
+            where: { active: true },
+            select: { slug: true, updatedAt: true },
+          })
+        : Promise.resolve([]),
       prisma.article.findMany({
         where: { active: true },
         select: { slug: true, updatedAt: true },
@@ -60,6 +68,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.9,
     }));
 
+    const strategyRoutes: MetadataRoute.Sitemap = strategies.map((s) => ({
+      url: `${baseUrl}/strategies/${s.slug}`,
+      lastModified: s.updatedAt,
+      changeFrequency: "weekly",
+      priority: 0.9,
+    }));
+
     const courseRoutes: MetadataRoute.Sitemap = courses.map((c) => ({
       url: `${baseUrl}/courses/${c.slug}`,
       lastModified: c.updatedAt,
@@ -74,7 +89,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     }));
 
-    return [...staticRoutes, ...categoryRoutes, ...ebookRoutes, ...courseRoutes, ...articleRoutes];
+    return [
+      ...staticRoutes,
+      ...categoryRoutes,
+      ...ebookRoutes,
+      ...strategyRoutes,
+      ...courseRoutes,
+      ...articleRoutes,
+    ];
   } catch {
     return staticRoutes;
   }

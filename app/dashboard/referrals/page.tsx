@@ -35,6 +35,8 @@ interface LedgerEntry {
 interface ReferralStats {
   totalEarned: number;
   availableBalance: number;
+  minWithdrawal?: number;
+  commissionPercent?: number;
   converted: number;
   pending: number;
   total: number;
@@ -67,12 +69,28 @@ export default function ReferralsDashboardPage() {
     let active = true;
     async function loadReferrals() {
       try {
-        const res = await fetch("/api/user/referrals");
-        const data = await res.json();
+        const [refRes, settingsRes] = await Promise.all([
+          fetch("/api/user/referrals", { cache: "no-store" }),
+          fetch("/api/public/settings", { cache: "no-store" }),
+        ]);
+        const data = await refRes.json();
+        const settingsData = settingsRes.ok ? await settingsRes.json() : null;
+        const dynamicMin =
+          typeof settingsData?.settings?.minWithdrawalAmount === "number"
+            ? settingsData.settings.minWithdrawalAmount
+            : undefined;
         if (active && data.success) {
           setReferrals(data.referrals || []);
           setLedger(data.ledger || []);
-          if (data.stats) setStats(data.stats);
+          if (data.stats) {
+            setStats({
+              ...data.stats,
+              minWithdrawal: data.stats.minWithdrawal ?? dynamicMin ?? 500,
+              commissionPercent:
+                data.stats.commissionPercent ??
+                settingsData?.settings?.referralCommissionPercent,
+            });
+          }
         }
       } catch (err) {
         console.error("Failed to load referral data:", err);
@@ -101,7 +119,7 @@ export default function ReferralsDashboardPage() {
     window.open(`https://wa.me/?text=${msg}`, "_blank");
   };
 
-  const minWithdrawal = 500;
+  const minWithdrawal = stats.minWithdrawal ?? 500;
   const needsMore = Math.max(0, minWithdrawal - stats.availableBalance);
 
   return (
@@ -125,7 +143,7 @@ export default function ReferralsDashboardPage() {
             </div>
             <h2 className="text-2xl font-black">Invite Peers, Earn Cash Rewards</h2>
             <p className="text-xs sm:text-sm text-emerald-100 mt-1 max-w-xl">
-              Earn a flat <strong>10% cash commission</strong> on every referral (e.g. <strong>&#x20B9;100</strong> on a &#x20B9;1,000 eBook) credited straight to your UPI wallet.
+              Earn a flat <strong>{stats.commissionPercent ?? 10}% cash commission</strong> on every eligible referral credited straight to your wallet (minimum payout threshold ₹{minWithdrawal.toLocaleString("en-IN")}).
             </p>
           </div>
 

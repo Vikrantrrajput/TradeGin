@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 import { slugify } from "@/lib/utils";
 import { getDevCourses } from "@/lib/dev-store";
 
@@ -19,6 +20,14 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
+    if (!isCoursesModuleEnabled()) {
+      return NextResponse.json({
+        success: true,
+        disabled: true,
+        courses: [],
+      });
+    }
+
     const { searchParams } = new URL(req.url);
     const slug = searchParams.get("slug")?.toLowerCase().trim();
 

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Clock, User, Calendar, BookOpen, Share2 } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -165,10 +166,10 @@ export default async function BlogPostPage({ params }: PageProps) {
               Browse eBooks
             </Link>
             <Link
-              href="/courses"
+              href={isCoursesModuleEnabled() ? "/courses" : "/strategies"}
               className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
             >
-              Explore Courses
+              {isCoursesModuleEnabled() ? "Explore Courses" : "Explore Strategies"}
             </Link>
           </div>
         </div>

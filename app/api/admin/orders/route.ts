@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
           id: p.id,
           customer: p.user?.name || "Customer",
           email: p.user?.email || "customer@tradegin.in",
-          product: `${p.productType === "EBOOK" ? "eBook" : "Masterclass"} (Item #${p.productId})`,
+          product: `${p.productType === "EBOOK" ? "eBook" : p.productType === "STRATEGY" ? "Strategy" : "Masterclass"} (Item #${p.productId})`,
           type: p.productType,
           originalPrice: Number(p.originalPrice),
           discount: Number(p.discountAmount || 0),

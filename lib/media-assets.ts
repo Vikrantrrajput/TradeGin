@@ -2,6 +2,8 @@ import { MediaAssetStatus, MediaPurpose, MediaVisibility } from "@prisma/client"
 import { prisma } from "@/lib/db";
 import {
   deleteStorageObject,
+  extractDbCoverKey,
+  isDbCoverKey,
   isPrivateStorageKey,
   isPublicStorageKey,
   resolvePublicMediaUrl,
@@ -29,10 +31,24 @@ export async function resolveAndBindMediaAsset(params: {
   assetId?: string | null;
   existingKeyOrUrl?: string | null;
   expectedPurpose: MediaPurpose;
-  productType: "EBOOK" | "COURSE";
+  productType: "EBOOK" | "COURSE" | "STRATEGY";
   productId?: string;
 }): Promise<ResolvedAssetResult | null> {
   const { assetId, existingKeyOrUrl, expectedPurpose, productType, productId } = params;
+
+  const isForeignAsset = (asset: {
+    ebookId: string | null;
+    courseId: string | null;
+    strategyId: string | null;
+  }) => {
+    if (productType === "EBOOK") {
+      return Boolean(asset.courseId || asset.strategyId || (asset.ebookId && asset.ebookId !== productId));
+    }
+    if (productType === "COURSE") {
+      return Boolean(asset.ebookId || asset.strategyId || (asset.courseId && asset.courseId !== productId));
+    }
+    return Boolean(asset.ebookId || asset.courseId || (asset.strategyId && asset.strategyId !== productId));
+  };
 
   if (assetId) {
     const asset = await prisma.mediaAsset.findUnique({
@@ -41,14 +57,7 @@ export async function resolveAndBindMediaAsset(params: {
     if (!asset || asset.status !== MediaAssetStatus.READY || asset.purpose !== expectedPurpose) {
       throw new Error(`Invalid or unverified media asset (${expectedPurpose}).`);
     }
-    if (
-      (productType === "EBOOK" && (asset.courseId || (asset.ebookId && asset.ebookId !== productId)))
-    ) {
-      throw new Error("Media asset belongs to a different product.");
-    }
-    if (
-      (productType === "COURSE" && (asset.ebookId || (asset.courseId && asset.courseId !== productId)))
-    ) {
+    if (isForeignAsset(asset)) {
       throw new Error("Media asset belongs to a different product.");
     }
     if (productId) {
@@ -57,6 +66,8 @@ export async function resolveAndBindMediaAsset(params: {
         data:
           productType === "EBOOK"
             ? { ebookId: productId }
+            : productType === "STRATEGY"
+            ? { strategyId: productId }
             : { courseId: productId },
       });
     }
@@ -76,8 +87,11 @@ export async function resolveAndBindMediaAsset(params: {
   if (!trimmed) return null;
 
   if (isBundledPdfKey(trimmed)) {
-    if (productType !== "EBOOK" || expectedPurpose !== MediaPurpose.EBOOK_PDF) {
-      throw new Error("Bundled PDFs can only be assigned as eBook PDF documents.");
+    const validEbookPdf = productType === "EBOOK" && expectedPurpose === MediaPurpose.EBOOK_PDF;
+    const validStrategyPdf =
+      productType === "STRATEGY" && expectedPurpose === MediaPurpose.STRATEGY_PDF;
+    if (!validEbookPdf && !validStrategyPdf) {
+      throw new Error("Bundled PDFs can only be assigned as eBook or Strategy PDF documents.");
     }
     const bundledId = extractBundledPdfId(trimmed);
     const resolved = bundledId ? await resolveBundledPdfFile(bundledId) : null;
@@ -93,6 +107,42 @@ export async function resolveAndBindMediaAsset(params: {
     };
   }
 
+  const dbCoverKey = extractDbCoverKey(trimmed);
+  if (dbCoverKey) {
+    const existingCover = await prisma.mediaAsset.findUnique({
+      where: { objectKey: dbCoverKey },
+    });
+    if (
+      !existingCover ||
+      existingCover.status !== MediaAssetStatus.READY ||
+      existingCover.visibility !== MediaVisibility.PUBLIC ||
+      !existingCover.binaryData
+    ) {
+      throw new Error("Referenced cover image asset is missing or unavailable.");
+    }
+    if (isForeignAsset(existingCover)) {
+      throw new Error("Cannot reference another product's uploaded cover asset.");
+    }
+    if (productId) {
+      await prisma.mediaAsset.update({
+        where: { id: existingCover.id },
+        data:
+          productType === "EBOOK"
+            ? { ebookId: productId }
+            : productType === "STRATEGY"
+            ? { strategyId: productId }
+            : { courseId: productId },
+      });
+    }
+    return {
+      objectKey: existingCover.objectKey,
+      publicUrl: resolvePublicMediaUrl(existingCover.objectKey),
+      fileName: existingCover.originalName,
+      mimeType: existingCover.mimeType,
+      sizeBytes: existingCover.sizeBytes,
+    };
+  }
+
   if (isPrivateStorageKey(trimmed) || isPublicStorageKey(trimmed)) {
     const existing = await prisma.mediaAsset.findUnique({
       where: { objectKey: trimmed },
@@ -100,16 +150,7 @@ export async function resolveAndBindMediaAsset(params: {
     if (!existing || existing.status !== MediaAssetStatus.READY) {
       throw new Error("Referenced storage object is not verified or unavailable.");
     }
-    if (
-      productType === "EBOOK" &&
-      (existing.courseId || (existing.ebookId && existing.ebookId !== productId))
-    ) {
-      throw new Error("Cannot reference another product's uploaded media key.");
-    }
-    if (
-      productType === "COURSE" &&
-      (existing.ebookId || (existing.courseId && existing.courseId !== productId))
-    ) {
+    if (isForeignAsset(existing)) {
       throw new Error("Cannot reference another product's uploaded media key.");
     }
     return {
@@ -126,12 +167,22 @@ export async function resolveAndBindMediaAsset(params: {
 
   // Legacy external HTTPS URL, internal public media proxy, or bundled public cover image
   const rawExternal = existingKeyOrUrl?.trim() || "";
+  const isCoverPurpose =
+    expectedPurpose === MediaPurpose.EBOOK_COVER ||
+    expectedPurpose === MediaPurpose.STRATEGY_COVER ||
+    expectedPurpose === MediaPurpose.COURSE_THUMBNAIL;
   const isBundledPublicCover =
-    (expectedPurpose === MediaPurpose.EBOOK_COVER || expectedPurpose === MediaPurpose.COURSE_THUMBNAIL) &&
+    isCoverPurpose &&
     /^\/covers\/[a-zA-Z0-9._-]+\.(jpe?g|png|webp)$/i.test(rawExternal) &&
     !rawExternal.includes("..");
-  if (!/^https?:\/\//i.test(rawExternal) && !rawExternal.startsWith("/api/media/public?") && !isBundledPublicCover) {
-    throw new Error("Invalid media reference. Use an uploaded asset, registered bundled PDF, bundled /covers/ image, or HTTPS URL.");
+  if (
+    !/^https?:\/\//i.test(rawExternal) &&
+    !rawExternal.startsWith("/api/media/public?") &&
+    !isBundledPublicCover
+  ) {
+    throw new Error(
+      "Invalid media reference. Use an uploaded asset, registered bundled PDF, bundled /covers/ image, or HTTPS URL."
+    );
   }
 
   return {
@@ -144,38 +195,62 @@ export async function resolveAndBindMediaAsset(params: {
 }
 
 /**
- * Safely deletes replaced or orphaned storage objects when no active product references them.
+ * Safely deletes replaced or orphaned storage / DB-backed media objects when no product references them.
  */
 export async function retireUnusedMediaKeys(candidateKeys: Array<string | null | undefined>) {
-  const uniqueKeys = Array.from(
-    new Set(
-      candidateKeys
-        .map((k) => String(k || "").trim())
-        .filter((k) => isPrivateStorageKey(k) || isPublicStorageKey(k))
-    )
-  );
+  const normalizedKeys: string[] = [];
+  for (const raw of candidateKeys) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) continue;
+    const dbCover = extractDbCoverKey(trimmed);
+    if (dbCover) {
+      normalizedKeys.push(dbCover);
+    } else if (isPrivateStorageKey(trimmed) || isPublicStorageKey(trimmed)) {
+      normalizedKeys.push(trimmed);
+    }
+  }
+  const uniqueKeys = Array.from(new Set(normalizedKeys));
 
   for (const key of uniqueKeys) {
     const encodedKey = encodeURIComponent(key);
-    const [ebRef, csCoverRef, lsRef] = await Promise.all([
+    const dbCoverUrl = isDbCoverKey(key)
+      ? `/api/media/covers/${key.slice("db-cover/".length)}`
+      : null;
+
+    const [ebRef, stRef, csCoverRef, lsRef] = await Promise.all([
       prisma.ebook.count({
         where: {
           OR: [
             { fileKey: key },
             { coverImage: { contains: key } },
             { coverImage: { contains: encodedKey } },
+            ...(dbCoverUrl ? [{ coverImage: dbCoverUrl }] : []),
+          ],
+        },
+      }),
+      prisma.strategy.count({
+        where: {
+          OR: [
+            { fileKey: key },
+            { coverImage: { contains: key } },
+            { coverImage: { contains: encodedKey } },
+            ...(dbCoverUrl ? [{ coverImage: dbCoverUrl }] : []),
           ],
         },
       }),
       prisma.course.count({
         where: {
-          OR: [{ thumbnail: { contains: key } }, { thumbnail: { contains: encodedKey } }],
+          OR: [
+            { thumbnail: { contains: key } },
+            { thumbnail: { contains: encodedKey } },
+            ...(dbCoverUrl ? [{ thumbnail: dbCoverUrl }] : []),
+          ],
         },
       }),
       prisma.courseLesson.count({ where: { videoKey: key } }),
     ]);
 
-    if (ebRef + csCoverRef + lsRef > 0) continue;
+    if (ebRef + stRef + csCoverRef + lsRef > 0) continue;
 
     const asset = await prisma.mediaAsset.findUnique({
       where: { objectKey: key },
@@ -185,10 +260,16 @@ export async function retireUnusedMediaKeys(candidateKeys: Array<string | null |
     if (asset) {
       await prisma.mediaAsset.update({
         where: { id: asset.id },
-        data: { status: MediaAssetStatus.DELETED, deletedAt: new Date() },
+        data: {
+          status: MediaAssetStatus.DELETED,
+          deletedAt: new Date(),
+          ...(isDbCoverKey(key) ? { binaryData: null } : {}),
+        },
       });
-      await deleteStorageObject(key, asset.visibility);
-    } else {
+      if (!isDbCoverKey(key)) {
+        await deleteStorageObject(key, asset.visibility);
+      }
+    } else if (!isDbCoverKey(key)) {
       await deleteStorageObject(
         key,
         isPublicStorageKey(key) ? MediaVisibility.PUBLIC : MediaVisibility.PRIVATE

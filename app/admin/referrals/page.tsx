@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import {
   Share2,
   Users,
@@ -15,6 +16,7 @@ import {
   AlertCircle,
   Wallet,
   X,
+  Settings,
 } from "lucide-react";
 
 interface ReferralItem {
@@ -33,6 +35,7 @@ interface ReferralItem {
 
 export default function AdminReferralsPage() {
   const [referrals, setReferrals] = useState<ReferralItem[]>([]);
+  const [minWithdrawalAmount, setMinWithdrawalAmount] = useState<number>(500);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
@@ -45,10 +48,19 @@ export default function AdminReferralsPage() {
   const fetchReferrals = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/referrals");
+      const [res, settingsRes] = await Promise.all([
+        fetch("/api/admin/referrals", { cache: "no-store" }),
+        fetch("/api/admin/settings", { cache: "no-store" }),
+      ]);
       const data = await res.json();
       if (data.success && Array.isArray(data.referrals)) {
         setReferrals(data.referrals);
+      }
+      if (settingsRes.ok) {
+        const sData = await settingsRes.json();
+        if (typeof sData?.settings?.minWithdrawalAmount === "number") {
+          setMinWithdrawalAmount(sData.settings.minWithdrawalAmount);
+        }
       }
     } catch (err) {
       console.error("Failed to load referrals:", err);
@@ -122,7 +134,15 @@ export default function AdminReferralsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/admin/settings"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+            title="Edit Minimum Withdrawal in Platform Settings"
+          >
+            <Settings className="w-3.5 h-3.5 text-slate-500" />
+            <span>Min Withdrawal: ₹{minWithdrawalAmount.toLocaleString("en-IN")}</span>
+          </Link>
           <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors shadow-sm shadow-emerald-600/20"

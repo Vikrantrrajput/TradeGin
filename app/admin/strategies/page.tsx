@@ -7,17 +7,27 @@ import {
   Trash2,
   Edit2,
   CheckCircle2,
-  XCircle,
   Loader2,
   Sparkles,
   RefreshCw,
   X,
   AlertCircle,
-  Zap,
   Target,
-  BarChart2,
-  Check,
+  Eye,
+  FileText,
+  ExternalLink,
 } from "lucide-react";
+import Link from "next/link";
+import { AdminMediaUploader } from "@/components/admin/AdminMediaUploader";
+
+interface BundledPdfOption {
+  id: string;
+  label: string;
+  fileKey: string;
+  fileName: string;
+  available: boolean;
+  sizeBytes?: number;
+}
 
 interface StrategyItem {
   id: string;
@@ -30,8 +40,15 @@ interface StrategyItem {
   market: string;
   description: string;
   rules: string[];
+  whatYouWillLearn?: string[];
   indicatorBadge: string | null;
   difficulty: "Beginner" | "Intermediate" | "Advanced";
+  price?: number;
+  coverImage?: string | null;
+  fileKey?: string | null;
+  fileName?: string | null;
+  fileSizeBytes?: number | null;
+  pages?: number | null;
   active: boolean;
   featured: boolean;
   createdAt: string;
@@ -39,6 +56,7 @@ interface StrategyItem {
 
 export default function AdminStrategiesPage() {
   const [strategies, setStrategies] = useState<StrategyItem[]>([]);
+  const [bundledPdfs, setBundledPdfs] = useState<BundledPdfOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -49,15 +67,24 @@ export default function AdminStrategiesPage() {
   const [formData, setFormData] = useState({
     title: "",
     slug: "",
-    category: "",
-    timeframe: "",
-    winRate: "",
-    riskReward: "",
-    market: "",
+    category: "Intraday Strategy",
+    timeframe: "15m / Daily",
+    winRate: "Rule-Based",
+    riskReward: "1:2.5",
+    market: "Nifty & Bank Nifty",
     description: "",
     rulesText: "",
-    indicatorBadge: "",
+    whatYouWillLearnText: "",
+    indicatorBadge: "Pure Price Action",
     difficulty: "Intermediate" as "Beginner" | "Intermediate" | "Advanced",
+    price: "0",
+    pages: "",
+    coverImage: "",
+    coverAssetId: "",
+    pdfUrl: "",
+    pdfAssetId: "",
+    pdfFileName: "",
+    pdfSizeBytes: null as number | null,
     active: true,
     featured: false,
   });
@@ -65,10 +92,19 @@ export default function AdminStrategiesPage() {
   const fetchStrategies = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/strategies");
+      const [res, bundledRes] = await Promise.all([
+        fetch("/api/admin/strategies", { cache: "no-store" }),
+        fetch("/api/admin/media/bundled", { cache: "no-store" }),
+      ]);
       const data = await res.json();
       if (data.success && Array.isArray(data.strategies)) {
         setStrategies(data.strategies);
+      }
+      if (bundledRes.ok) {
+        const bundledData = await bundledRes.json();
+        if (Array.isArray(bundledData?.bundledPdfs)) {
+          setBundledPdfs(bundledData.bundledPdfs);
+        }
       }
     } catch (err) {
       console.error("Failed to load strategies:", err);
@@ -90,15 +126,24 @@ export default function AdminStrategiesPage() {
     setFormData({
       title: "",
       slug: "",
-      category: "",
-      timeframe: "",
-      winRate: "",
-      riskReward: "",
-      market: "",
+      category: "Intraday Strategy",
+      timeframe: "15m / Daily",
+      winRate: "Rule-Based",
+      riskReward: "1:2.5",
+      market: "Nifty & Bank Nifty",
       description: "",
       rulesText: "",
-      indicatorBadge: "",
+      whatYouWillLearnText: "",
+      indicatorBadge: "Pure Price Action",
       difficulty: "Intermediate",
+      price: "0",
+      pages: "",
+      coverImage: "",
+      coverAssetId: "",
+      pdfUrl: "",
+      pdfAssetId: "",
+      pdfFileName: "",
+      pdfSizeBytes: null,
       active: true,
       featured: false,
     });
@@ -112,14 +157,23 @@ export default function AdminStrategiesPage() {
       title: item.title,
       slug: item.slug,
       category: item.category,
-      timeframe: item.timeframe,
-      winRate: item.winRate,
-      riskReward: item.riskReward,
-      market: item.market,
+      timeframe: item.timeframe || "",
+      winRate: item.winRate || "",
+      riskReward: item.riskReward || "",
+      market: item.market || "",
       description: item.description,
       rulesText: (item.rules || []).join("\n"),
+      whatYouWillLearnText: (item.whatYouWillLearn || []).join("\n"),
       indicatorBadge: item.indicatorBadge || "Pure Price Action",
       difficulty: item.difficulty,
+      price: String(item.price ?? 0),
+      pages: item.pages ? String(item.pages) : "",
+      coverImage: item.coverImage || "",
+      coverAssetId: "",
+      pdfUrl: item.fileKey || "",
+      pdfAssetId: "",
+      pdfFileName: item.fileName || "",
+      pdfSizeBytes: item.fileSizeBytes ?? null,
       active: item.active,
       featured: item.featured,
     });
@@ -137,18 +191,31 @@ export default function AdminStrategiesPage() {
       .map((r) => r.trim())
       .filter(Boolean);
 
+    const whatYouWillLearn = formData.whatYouWillLearnText
+      .split("\n")
+      .map((r) => r.trim())
+      .filter(Boolean);
+
     const payload = {
       title: formData.title,
       slug: formData.slug || undefined,
-      category: formData.category,
-      timeframe: formData.timeframe,
-      winRate: formData.winRate,
-      riskReward: formData.riskReward,
-      market: formData.market,
+      category: formData.category.trim() || "Trading Strategy",
+      timeframe: formData.timeframe.trim() || undefined,
+      winRate: formData.winRate.trim() || undefined,
+      riskReward: formData.riskReward.trim() || undefined,
+      market: formData.market.trim() || undefined,
       description: formData.description,
       rules,
-      indicatorBadge: formData.indicatorBadge || undefined,
+      whatYouWillLearn,
+      indicatorBadge: formData.indicatorBadge.trim() || undefined,
       difficulty: formData.difficulty,
+      price: Number(formData.price || 0),
+      pages: formData.pages ? Number(formData.pages) : null,
+      coverImage: formData.coverImage || null,
+      coverAssetId: formData.coverAssetId || null,
+      pdfUrl: formData.pdfUrl || null,
+      pdfAssetId: formData.pdfAssetId || null,
+      fileName: formData.pdfFileName || null,
       active: formData.active,
       featured: formData.featured,
     };
@@ -297,9 +364,9 @@ export default function AdminStrategiesPage() {
               <thead className="bg-slate-50 text-xs uppercase font-bold text-slate-500 border-b border-slate-200">
                 <tr>
                   <th className="px-6 py-4">Strategy & Category</th>
+                  <th className="px-6 py-4">Price &amp; Format</th>
                   <th className="px-6 py-4">Market & Timeframe</th>
                   <th className="px-6 py-4">Win Rate / RR</th>
-                  <th className="px-6 py-4">Difficulty</th>
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4">Featured</th>
                   <th className="px-6 py-4 text-right">Actions</th>
@@ -317,6 +384,22 @@ export default function AdminStrategiesPage() {
                       </div>
                     </td>
                     <td className="px-6 py-4">
+                      <div className="font-black text-slate-900">
+                        {item.price && Number(item.price) > 0
+                          ? `₹${Number(item.price).toLocaleString("en-IN")}`
+                          : "Free"}
+                      </div>
+                      <div className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
+                        {item.fileKey ? (
+                          <span className="inline-flex items-center gap-1 text-indigo-600 font-semibold">
+                            <FileText className="w-3 h-3" /> PDF Attached
+                          </span>
+                        ) : (
+                          <span>Rules Only</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
                       <div className="text-slate-800 font-semibold">{item.market}</div>
                       <div className="text-xs text-slate-400">{item.timeframe}</div>
                     </td>
@@ -325,11 +408,6 @@ export default function AdminStrategiesPage() {
                         <Target className="w-3.5 h-3.5" /> {item.winRate}
                       </span>
                       <span className="text-xs text-slate-400 ml-2">({item.riskReward})</span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-                        {item.difficulty}
-                      </span>
                     </td>
                     <td className="px-6 py-4">
                       <button
@@ -357,6 +435,14 @@ export default function AdminStrategiesPage() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        <Link
+                          href={`/strategies/${item.slug}`}
+                          target="_blank"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50"
+                          title="View Public Page"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </Link>
                         <button
                           onClick={() => handleOpenEditModal(item)}
                           className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
@@ -516,6 +602,138 @@ export default function AdminStrategiesPage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    Selling Price (₹) — 0 for Free
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={formData.price}
+                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                    placeholder="e.g. 499 (or 0 for free)"
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                    PDF Pages (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={formData.pages}
+                    onChange={(e) => setFormData({ ...formData, pages: e.target.value })}
+                    placeholder="e.g. 12"
+                    className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
+                  />
+                </div>
+              </div>
+
+              <AdminMediaUploader
+                purpose="STRATEGY_COVER"
+                label="Strategy Cover Image"
+                accept="image/jpeg,image/png,image/webp"
+                maxSizeMb={2}
+                productId={editingId}
+                currentValue={formData.coverImage}
+                urlPlaceholder="https://images.unsplash.com/photo-..."
+                helperText="JPEG, PNG, or WebP up to 2 MB (optimized & stored persistently in DB)."
+                accentColor="emerald"
+                onUploaded={(meta) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    coverImage: meta.publicUrl || meta.objectKey || "",
+                    coverAssetId: meta.assetId || "",
+                  }))
+                }
+                onUrlChange={(url) =>
+                  setFormData((prev) => ({ ...prev, coverImage: url, coverAssetId: "" }))
+                }
+                onClear={() =>
+                  setFormData((prev) => ({ ...prev, coverImage: "", coverAssetId: "" }))
+                }
+              />
+
+              {/* Primary Protected Strategy PDF Assignment */}
+              <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-indigo-600" />
+                    <span>Assign Registered Bundled PDF</span>
+                  </label>
+                  <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                    PROTECTED STRATEGY PDF
+                  </span>
+                </div>
+
+                <select
+                  value={formData.pdfUrl.startsWith("bundled:") ? formData.pdfUrl : ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const picked = bundledPdfs.find((b) => b.fileKey === val);
+                    setFormData((prev) => ({
+                      ...prev,
+                      pdfUrl: val,
+                      pdfAssetId: "",
+                      pdfFileName: picked?.fileName || "",
+                      pdfSizeBytes: picked?.sizeBytes ?? null,
+                    }));
+                  }}
+                  className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                >
+                  <option value="">-- Optional: Select a registered bundled PDF --</option>
+                  {bundledPdfs.map((item) => (
+                    <option key={item.id} value={item.fileKey} disabled={!item.available}>
+                      {item.label}
+                      {item.sizeBytes ? ` (${(item.sizeBytes / 1024).toFixed(1)} KB)` : " (Missing)"}
+                    </option>
+                  ))}
+                </select>
+
+                {formData.pdfUrl.startsWith("bundled:") && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600">
+                    <span>
+                      Assigned file:{" "}
+                      <strong className="text-slate-900">
+                        {formData.pdfFileName || formData.pdfUrl.replace("bundled:", "")}
+                      </strong>
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <a
+                        href={`/api/admin/media/bundled?preview=${encodeURIComponent(formData.pdfUrl.replace("bundled:", ""))}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Preview PDF
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            pdfUrl: "",
+                            pdfAssetId: "",
+                            pdfFileName: "",
+                            pdfSizeBytes: null,
+                          }))
+                        }
+                        className="font-bold text-rose-600 hover:underline"
+                      >
+                        Unassign
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-[11px] text-slate-500">
+                  Direct PDF uploads from device require external object storage (currently unconfigured). Assign a registered bundled PDF above to serve a watermarked protected strategy PDF.
+                </p>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                   Description *
@@ -532,7 +750,20 @@ export default function AdminStrategiesPage() {
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Execution Rules Checklist (one per line)
+                  What This Playbook Covers (one point per line, optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={formData.whatYouWillLearnText}
+                  onChange={(e) => setFormData({ ...formData, whatYouWillLearnText: e.target.value })}
+                  placeholder="Entry trigger confirmation rules&#10;Position sizing and stop-loss placement"
+                  className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
+                  Execution Rules Checklist (one per line, optional for PDF strategies)
                 </label>
                 <textarea
                   rows={4}

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getUserAvailableBalance } from "@/lib/services";
+import { getReferralSettings, getUserAvailableBalance } from "@/lib/services";
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const userId = session.user.id;
 
     try {
-      const [referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg] = await Promise.all([
+      const [referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg, refSettings] = await Promise.all([
         prisma.referral.findMany({
           where: { referrerId: userId },
           include: {
@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
           where: { userId, type: "CREDIT_REVERSAL" },
           _sum: { amount: true },
         }),
+        getReferralSettings(),
       ]);
 
       const grossEarned = Number(creditAgg._sum.amount ?? 0);
@@ -80,6 +81,8 @@ export async function GET(req: NextRequest) {
           totalEarned,
           availableBalance,
           deficit,
+          minWithdrawal: refSettings.minWithdrawal,
+          commissionPercent: refSettings.commissionPercent,
           converted,
           pending,
           total: referrals.length,
@@ -88,7 +91,7 @@ export async function GET(req: NextRequest) {
               ? Math.round((converted / referrals.length) * 100)
               : 0,
         },
-      });
+      }, { headers: { "Cache-Control": "no-store" } });
     } catch (dbError) {
       console.warn("DB offline for referrals GET:", dbError);
       if (process.env.NODE_ENV === "production") {

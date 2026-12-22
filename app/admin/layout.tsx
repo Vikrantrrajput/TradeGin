@@ -24,13 +24,16 @@ import {
   Inbox,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
+import { COURSES_ENABLED } from "@/lib/features";
 
 const adminNavItems = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/admin/inbox", label: "Inbox", icon: Inbox, showUnreadBadge: true },
   { href: "/admin/users", label: "Users & Profiles", icon: Users },
   { href: "/admin/ebooks", label: "eBooks Management", icon: BookOpen },
-  { href: "/admin/courses", label: "Courses Management", icon: GraduationCap },
+  ...(COURSES_ENABLED
+    ? [{ href: "/admin/courses", label: "Courses Management", icon: GraduationCap }]
+    : []),
   { href: "/admin/strategies", label: "Trading Strategies", icon: TrendingUp },
   { href: "/admin/articles", label: "Articles & Blog", icon: FileText },
   { href: "/admin/categories", label: "Categories", icon: FolderTree },

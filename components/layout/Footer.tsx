@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { TrendingUp, Mail, Phone } from "lucide-react";
+import { TrendingUp, Mail } from "lucide-react";
+import { COURSES_ENABLED } from "@/lib/features";
 
 const footerLinks = {
   platform: [
     { href: "/ebooks", label: "eBooks" },
-    { href: "/courses", label: "Courses" },
+    ...(COURSES_ENABLED ? [{ href: "/courses", label: "Courses" }] : []),
     { href: "/strategies", label: "Strategies" },
     { href: "/about", label: "About Us" },
     { href: "/blog", label: "Blog" },

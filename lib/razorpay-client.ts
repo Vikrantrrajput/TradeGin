@@ -21,7 +21,7 @@ export function loadRazorpayScript(): Promise<boolean> {
 
 export interface CheckoutOptions {
   productId: string;
-  productType: "EBOOK" | "COURSE";
+  productType: "EBOOK" | "COURSE" | "STRATEGY";
   couponCode?: string;
   productTitle?: string;
   productPrice?: number;

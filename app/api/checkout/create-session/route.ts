@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { stripe } from "@/lib/stripe";
+import { isCoursesModuleEnabled } from "@/lib/features";
 import { processReferralReward } from "@/lib/services";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const checkoutSchema = z.object({
   productId: z.string(),
-  productType: z.enum(["EBOOK", "COURSE"]),
+  productType: z.enum(["EBOOK", "COURSE", "STRATEGY"]),
   couponCode: z.string().optional(),
 });
 
@@ -37,6 +38,13 @@ export async function POST(req: NextRequest) {
     const { productId, productType, couponCode } = parsed.data;
     const userId = session.user.id;
 
+    if (productType === "COURSE" && !isCoursesModuleEnabled()) {
+      return NextResponse.json(
+        { error: "Video courses are temporarily unavailable for purchase." },
+        { status: 403 }
+      );
+    }
+
     // Fetch product info strictly from PostgreSQL
     let title: string | null = null;
     let price: number | null = null;
@@ -54,6 +62,18 @@ export async function POST(req: NextRequest) {
           canonicalProductId = ebook.id;
           title = ebook.title;
           price = Number(ebook.price);
+        }
+      } else if (productType === "STRATEGY") {
+        const strategy = await prisma.strategy.findFirst({
+          where: {
+            active: true,
+            OR: [{ id: productId }, { slug: productId }],
+          },
+        });
+        if (strategy) {
+          canonicalProductId = strategy.id;
+          title = strategy.title;
+          price = Number(strategy.price);
         }
       } else {
         const course = await prisma.course.findFirst({

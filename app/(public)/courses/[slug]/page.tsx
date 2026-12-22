@@ -2,6 +2,7 @@ import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { CourseDetailClient, PublicCourseDetail } from "@/components/products/CourseDetailClient";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +103,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 export default async function CourseDetailPage({ params }: PageProps) {
+  if (!isCoursesModuleEnabled()) {
+    notFound();
+  }
+
   const { slug } = await params;
   const course = await getActiveCourse(slug);
 

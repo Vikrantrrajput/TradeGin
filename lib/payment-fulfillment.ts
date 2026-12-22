@@ -361,11 +361,16 @@ export async function fulfillRazorpayPayment(
         }
       }
 
+      let successRedirect = `/dashboard/library?purchased=true&id=${purchase.id}`;
+      if (purchase.productType === "STRATEGY") {
+        successRedirect = `/dashboard/library?tab=strategies&purchased=true&id=${purchase.id}`;
+      }
+
       return {
         success: true,
         idempotent: transactionResult.alreadyCompleted,
         purchaseId: purchase.id,
-        redirectUrl: `/dashboard/library?purchased=true&id=${purchase.id}`,
+        redirectUrl: successRedirect,
       };
     } catch (txErr: any) {
       console.error("Database transaction error during payment fulfillment:", txErr);

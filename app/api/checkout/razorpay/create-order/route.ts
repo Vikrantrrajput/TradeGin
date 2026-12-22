@@ -3,12 +3,13 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { razorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { processReferralReward } from "@/lib/services";
+import { isCoursesModuleEnabled } from "@/lib/features";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const createOrderSchema = z.object({
   productId: z.string(),
-  productType: z.enum(["EBOOK", "COURSE"]),
+  productType: z.enum(["EBOOK", "COURSE", "STRATEGY"]),
   couponCode: z.string().optional(),
   productTitle: z.string().optional(),
   productPrice: z.number().optional(),
@@ -40,6 +41,13 @@ export async function POST(req: NextRequest) {
     const { productId, productType, couponCode } = parsed.data;
     const userId = session.user.id;
 
+    if (productType === "COURSE" && !isCoursesModuleEnabled()) {
+      return NextResponse.json(
+        { error: "Video courses are temporarily unavailable for new purchases." },
+        { status: 403 }
+      );
+    }
+
     // Fetch product details strictly from PostgreSQL database.
     // Client prices are NEVER trusted to prevent payment gateway bypass & price manipulation attacks.
     let title: string | null = null;
@@ -60,6 +68,19 @@ export async function POST(req: NextRequest) {
           title = ebook.title;
           price = Number(ebook.price);
           itemSlug = ebook.slug;
+        }
+      } else if (productType === "STRATEGY") {
+        const strategy = await prisma.strategy.findFirst({
+          where: {
+            active: true,
+            OR: [{ id: productId }, { slug: productId }],
+          },
+        });
+        if (strategy) {
+          canonicalProductId = strategy.id;
+          title = strategy.title;
+          price = Number(strategy.price);
+          itemSlug = strategy.slug;
         }
       } else {
         const course = await prisma.course.findFirst({

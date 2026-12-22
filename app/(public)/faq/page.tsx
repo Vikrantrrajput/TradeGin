@@ -1,83 +1,105 @@
 import Link from "next/link";
-import { HelpCircle, ChevronRight, BookOpen, GraduationCap, Wallet, ShieldCheck } from "lucide-react";
+import { HelpCircle, BookOpen, GraduationCap, Wallet, ShieldCheck, TrendingUp } from "lucide-react";
+import { isCoursesModuleEnabled } from "@/lib/features";
+import { getReferralSettings } from "@/lib/services";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Frequently Asked Questions — TradeGin",
-  description: "Find answers to all questions regarding TradeGin trading eBooks, courses, payment methods, library access, and referral payouts.",
+  description: "Find answers to all questions regarding TradeGin trading eBooks, strategies, payment methods, library access, and referral payouts.",
 };
 
-const faqCategories = [
-  {
-    title: "eBooks & Learning Content",
-    icon: BookOpen,
-    questions: [
-      {
-        q: "How do I access my eBooks after purchasing?",
-        a: "All purchases are unlocked automatically in your TradeGin Library immediately following successful checkout. You can read them right away via our distraction-free interactive web reader on any browser, or download PDF versions for offline reading.",
-      },
-      {
-        q: "Are the eBook updates free?",
-        a: "Yes! Whenever we revise an eBook to reflect shifting market regulations, new chart studies, or strategy enhancements, you receive the updated edition inside your library at zero additional charge.",
-      },
-      {
-        q: "What experience level are the eBooks designed for?",
-        a: "We have titles catering to every stage: from complete beginners learning market structure and candlestick mechanics to experienced traders mastering option Greeks and multi-leg delta-neutral spreads.",
-      },
-    ],
-  },
-  {
-    title: "Video Masterclasses & Courses",
-    icon: GraduationCap,
-    questions: [
-      {
-        q: "How long do I have access to course materials?",
-        a: "Every course enrollment comes with lifetime access. There are no monthly subscriptions, hidden maintenance fees, or expiration dates.",
-      },
-      {
-        q: "Can I watch lessons at my own pace?",
-        a: "Yes. Our video platform saves your exact lesson progress. You can pause, rewatch complex sections, and resume from your computer, iPad, or mobile phone whenever convenient.",
-      },
-      {
-        q: "Do your courses include live market examples?",
-        a: "Yes. Our instructors record breakdowns using real historical and live market chart data across Nifty, Bank Nifty, and NSE equity charts.",
-      },
-    ],
-  },
-  {
-    title: "Referral Rewards & UPI Withdrawals",
-    icon: Wallet,
-    questions: [
-      {
-        q: "How much money can I earn through the TradeGin Referral Program?",
-        a: "You earn ₹100 for every invited user who purchases their first eBook, and ₹200 when they purchase their first Course. There is no upper limit on the number of peers you can refer.",
-      },
-      {
-        q: "What is the minimum withdrawal amount?",
-        a: "The minimum payout threshold is ₹500. Once your accumulated referral wallet hits ₹500 or more, you can submit a withdrawal request directly to your Indian UPI ID.",
-      },
-      {
-        q: "How long does UPI processing take?",
-        a: "Our administrative team reviews and settles UPI withdrawals regularly, typically within 24 to 48 business hours.",
-      },
-    ],
-  },
-  {
-    title: "Payments & Compliance",
-    icon: ShieldCheck,
-    questions: [
-      {
-        q: "What payment methods do you accept?",
-        a: "We accept all major credit/debit cards, UPI, and NetBanking through Stripe's certified 256-bit encrypted checkout gateway.",
-      },
-      {
-        q: "Does TradeGin give stock market tips or call recommendations?",
-        a: "Strictly NO. TradeGin is an education and digital publishing platform. We provide frameworks, mathematical risk models, and price action knowledge. We do not provide buy/sell recommendations or advisory calls.",
-      },
-    ],
-  },
-];
+export default async function FAQPage() {
+  const coursesEnabled = isCoursesModuleEnabled();
+  const { minWithdrawal, ebookAmount, commissionPercent } = await getReferralSettings();
+  const formattedMin = `₹${minWithdrawal.toLocaleString("en-IN")}`;
 
-export default function FAQPage() {
+  const faqCategories = [
+    {
+      title: "eBooks & Learning Content",
+      icon: BookOpen,
+      questions: [
+        {
+          q: "How do I access my eBooks after purchasing?",
+          a: "All purchases are unlocked automatically in your TradeGin Library immediately following successful checkout. You can read them right away inside our protected interactive web reader on any browser.",
+        },
+        {
+          q: "Are the eBook updates free?",
+          a: "Yes! Whenever we revise an eBook to reflect shifting market regulations, new chart studies, or strategy enhancements, you receive the updated edition inside your library at zero additional charge.",
+        },
+        {
+          q: "What experience level are the eBooks designed for?",
+          a: "We have titles catering to every stage: from complete beginners learning market structure and candlestick mechanics to experienced traders mastering option setups and risk frameworks.",
+        },
+      ],
+    },
+    ...(coursesEnabled
+      ? [
+          {
+            title: "Video Masterclasses & Courses",
+            icon: GraduationCap,
+            questions: [
+              {
+                q: "How long do I have access to course materials?",
+                a: "Every course enrollment comes with lifetime access. There are no monthly subscriptions, hidden maintenance fees, or expiration dates.",
+              },
+              {
+                q: "Can I watch lessons at my own pace?",
+                a: "Yes. Our video platform saves your exact lesson progress. You can pause, rewatch complex sections, and resume from your computer, iPad, or mobile phone whenever convenient.",
+              },
+            ],
+          },
+        ]
+      : [
+          {
+            title: "Trading Strategies & PDF Playbooks",
+            icon: TrendingUp,
+            questions: [
+              {
+                q: "How do I access purchased strategy PDFs?",
+                a: "Immediately after checkout, paid trading strategies unlock in your TradeGin Library and open inside our protected PDF viewer with watermark security and multi-device browser access.",
+              },
+              {
+                q: "Do strategies include entry, stop-loss, and risk rules?",
+                a: "Yes. Every strategy playbook outlines instrument focus, timeframe, execution triggers, and structured risk management parameters.",
+              },
+            ],
+          },
+        ]),
+    {
+      title: "Referral Rewards & UPI Withdrawals",
+      icon: Wallet,
+      questions: [
+        {
+          q: "How much can I earn through the TradeGin Referral Program?",
+          a: `You earn ${commissionPercent}% commission (or applicable category reward, e.g. from ₹${ebookAmount.toLocaleString("en-IN")}) whenever a referred user completes an eligible first purchase of an eBook${coursesEnabled ? ", Strategy, or Course" : " or paid Strategy"}. There is no cap on referrals.`,
+        },
+        {
+          q: "What is the minimum withdrawal amount?",
+          a: `The minimum payout threshold is ${formattedMin}. Once your accumulated referral wallet hits ${formattedMin} or more, you can submit a withdrawal request directly to your Indian UPI ID.`,
+        },
+        {
+          q: "How long does UPI processing take?",
+          a: "Our administrative team reviews and settles UPI withdrawals regularly, typically within 24 to 48 business hours.",
+        },
+      ],
+    },
+    {
+      title: "Payments & Compliance",
+      icon: ShieldCheck,
+      questions: [
+        {
+          q: "What payment methods do you accept?",
+          a: "We accept UPI, credit/debit cards, NetBanking, and wallets through Razorpay's certified 256-bit encrypted checkout gateway.",
+        },
+        {
+          q: "Does TradeGin give stock market tips or call recommendations?",
+          a: "Strictly NO. TradeGin is an education and digital publishing platform. We provide frameworks, mathematical risk models, and price action knowledge. We do not provide buy/sell recommendations or advisory calls.",
+        },
+      ],
+    },
+  ];
   return (
     <div className="bg-slate-50 min-h-screen py-16">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">

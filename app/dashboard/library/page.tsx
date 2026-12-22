@@ -17,16 +17,22 @@ import {
 
 function LibraryContent() {
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<"ebooks" | "courses">("ebooks");
+  const [activeTab, setActiveTab] = useState<"ebooks" | "strategies" | "courses">("ebooks");
   const [showSuccessBanner, setShowSuccessBanner] = useState(false);
 
   const [myEbooks, setMyEbooks] = useState<any[]>([]);
+  const [myStrategies, setMyStrategies] = useState<any[]>([]);
   const [myCourses, setMyCourses] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     if (searchParams.get("purchased") === "true") {
       setShowSuccessBanner(true);
+    }
+    if (searchParams.get("tab") === "strategies") {
+      setActiveTab("strategies");
+    } else if (searchParams.get("tab") === "courses") {
+      setActiveTab("courses");
     }
 
     async function loadLibrary() {
@@ -35,14 +41,17 @@ function LibraryContent() {
         if (res.ok) {
           const data = await res.json();
           setMyEbooks(data.ebooks || []);
+          setMyStrategies(data.strategies || []);
           setMyCourses(data.courses || []);
         } else {
           setMyEbooks([]);
+          setMyStrategies([]);
           setMyCourses([]);
         }
       } catch (err) {
         console.warn("Could not load dynamic user library:", err);
         setMyEbooks([]);
+        setMyStrategies([]);
         setMyCourses([]);
       } finally {
         setIsLoading(false);
@@ -90,7 +99,7 @@ function LibraryContent() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200">
+      <div className="flex flex-wrap border-b border-slate-200 gap-1">
         <button
           onClick={() => setActiveTab("ebooks")}
           className={`pb-3 px-4 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 transition-colors ${
@@ -104,16 +113,30 @@ function LibraryContent() {
         </button>
 
         <button
-          onClick={() => setActiveTab("courses")}
+          onClick={() => setActiveTab("strategies")}
           className={`pb-3 px-4 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 transition-colors ${
-            activeTab === "courses"
+            activeTab === "strategies"
               ? "border-indigo-600 text-indigo-600"
               : "border-transparent text-slate-500 hover:text-slate-900"
           }`}
         >
-          <GraduationCap className="w-4 h-4" />
-          <span>My Courses ({myCourses.length})</span>
+          <Sparkles className="w-4 h-4" />
+          <span>My Strategies ({myStrategies.length})</span>
         </button>
+
+        {myCourses.length > 0 && (
+          <button
+            onClick={() => setActiveTab("courses")}
+            className={`pb-3 px-4 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 transition-colors ${
+              activeTab === "courses"
+                ? "border-indigo-600 text-indigo-600"
+                : "border-transparent text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            <GraduationCap className="w-4 h-4" />
+            <span>My Courses ({myCourses.length})</span>
+          </button>
+        )}
       </div>
 
       {/* Tab 1: eBooks */}
@@ -195,7 +218,69 @@ function LibraryContent() {
         </div>
       )}
 
-      {/* Tab 2: Courses */}
+      {/* Tab 2: Strategies */}
+      {activeTab === "strategies" && (
+        <div className="space-y-6">
+          {myStrategies.length === 0 ? (
+            <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/80 shadow-sm">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-4">
+                <Sparkles className="w-7 h-7" />
+              </div>
+              <h3 className="text-lg font-bold text-slate-900 mb-1">No Paid Strategies Unlocked Yet</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto mb-6">
+                Explore our rule-based trading strategies and PDF playbooks in the marketplace.
+              </p>
+              <Link
+                href="/strategies"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors shadow-sm"
+              >
+                Browse Trading Strategies <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {myStrategies.map((st) => (
+                <div
+                  key={st.id}
+                  className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold border border-indigo-100">
+                        {st.category || "Trading Strategy"}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {st.purchasedAt}
+                      </span>
+                    </div>
+
+                    <h3 className="text-lg font-bold text-slate-900 mb-2 leading-snug">
+                      {st.title}
+                    </h3>
+
+                    <p className="text-xs text-slate-500 mb-6 flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-slate-400" />
+                      {st.market || "All Markets"} • {st.timeframe || "Multi-Timeframe"}
+                      {st.pages ? ` • ${st.pages} Pages` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3 pt-4 border-t border-slate-100">
+                    <Link
+                      href={`/dashboard/library/strategy/${st.id}`}
+                      className="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white font-bold text-xs text-center transition-colors"
+                    >
+                      Open Strategy PDF
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 3: Courses */}
       {activeTab === "courses" && (
         <div className="space-y-6">
           {myCourses.length === 0 ? (

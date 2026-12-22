@@ -17,6 +17,8 @@ import {
 export type UploadPurpose =
   | "EBOOK_COVER"
   | "EBOOK_PDF"
+  | "STRATEGY_COVER"
+  | "STRATEGY_PDF"
   | "COURSE_THUMBNAIL"
   | "COURSE_VIDEO";
 
@@ -50,6 +52,66 @@ function formatBytes(bytes?: number | null): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function optimizeCoverImage(file: File): Promise<File> {
+  const TARGET_MAX_BYTES = 480 * 1024;
+  if (typeof window === "undefined") return file;
+  if (file.size <= TARGET_MAX_BYTES) return file;
+
+  return new Promise<File>((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = async () => {
+      try {
+        URL.revokeObjectURL(objectUrl);
+        const maxDim = 1200;
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          reject(new Error("Selected image has invalid dimensions or cannot be decoded."));
+          return;
+        }
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const targetMime = file.type === "image/png" ? "image/webp" : file.type || "image/webp";
+        const ext = targetMime === "image/png" ? "png" : targetMime === "image/webp" ? "webp" : "jpg";
+        const baseName = file.name.replace(/\.[^.]+$/, "") || "cover";
+
+        for (const quality of [0.85, 0.72, 0.58, 0.45]) {
+          const blob = await new Promise<Blob | null>((resBlob) =>
+            canvas.toBlob(resBlob, targetMime, quality)
+          );
+          if (blob && (blob.size <= TARGET_MAX_BYTES || quality === 0.45)) {
+            resolve(new File([blob], `${baseName}.${ext}`, { type: targetMime }));
+            return;
+          }
+        }
+        resolve(file);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error("Failed to optimize image."));
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Unable to read image file. Please select a valid JPEG, PNG, or WebP."));
+    };
+    img.src = objectUrl;
+  });
 }
 
 export function AdminMediaUploader({
@@ -86,18 +148,19 @@ export function AdminMediaUploader({
         if (!active || !d) return;
         const ok = Boolean(d.configured);
         setStorageConfigured(ok);
-        if (!ok && onUrlChange && (purpose === "EBOOK_COVER" || purpose === "COURSE_THUMBNAIL")) {
-          setShowUrlFallback(true);
-        }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [purpose, onUrlChange]);
+  }, []);
 
-  const isPrivate = purpose === "EBOOK_PDF" || purpose === "COURSE_VIDEO";
-  const isImage = purpose === "EBOOK_COVER" || purpose === "COURSE_THUMBNAIL";
+  const isPrivate =
+    purpose === "EBOOK_PDF" || purpose === "STRATEGY_PDF" || purpose === "COURSE_VIDEO";
+  const isImage =
+    purpose === "EBOOK_COVER" ||
+    purpose === "STRATEGY_COVER" ||
+    purpose === "COURSE_THUMBNAIL";
   const accentBtn =
     accentColor === "indigo"
       ? "bg-indigo-600 hover:bg-indigo-500 text-white"
@@ -127,13 +190,66 @@ export function AdminMediaUploader({
     setProgress(5);
 
     try {
+      // Zero-cost direct cover upload persisted in Neon PostgreSQL when R2 is not configured
+      if (isImage && !storageConfigured) {
+        const processedFile = await optimizeCoverImage(file);
+        setProgress(25);
+        const formData = new FormData();
+        formData.append("file", processedFile);
+        formData.append("purpose", purpose);
+
+        const uploadResult = await new Promise<{
+          assetId: string;
+          objectKey: string;
+          publicUrl: string;
+          fileName: string;
+          sizeBytes: number;
+        }>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", "/api/admin/media/cover", true);
+          xhr.upload.onprogress = (evt) => {
+            if (evt.lengthComputable) {
+              const pct = Math.min(92, Math.max(30, Math.round((evt.loaded / evt.total) * 90)));
+              setProgress(pct);
+            }
+          };
+          xhr.onload = () => {
+            try {
+              const data = JSON.parse(xhr.responseText || "{}");
+              if (xhr.status >= 200 && xhr.status < 300 && data.success) {
+                resolve(data);
+              } else {
+                reject(new Error(data.error || `Cover upload failed (HTTP ${xhr.status}).`));
+              }
+            } catch {
+              reject(new Error(`Cover upload failed (HTTP ${xhr.status}).`));
+            }
+          };
+          xhr.onerror = () => {
+            reject(new Error("Network error while uploading cover image. Please retry."));
+          };
+          xhr.send(formData);
+        });
+
+        setProgress(100);
+        setPreviewUrl(uploadResult.publicUrl);
+        onUploaded({
+          assetId: uploadResult.assetId,
+          objectKey: uploadResult.objectKey,
+          publicUrl: uploadResult.publicUrl,
+          fileName: uploadResult.fileName || processedFile.name,
+          sizeBytes: uploadResult.sizeBytes || processedFile.size,
+        });
+        return;
+      }
+
       const initRes = await fetch("/api/admin/uploads/init", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           purpose,
           fileName: file.name,
-          mimeType: file.type || (purpose === "EBOOK_PDF" ? "application/pdf" : "application/octet-stream"),
+          mimeType: file.type || (isPrivate && purpose !== "COURSE_VIDEO" ? "application/pdf" : "application/octet-stream"),
           sizeBytes: file.size,
           productId: productId || undefined,
         }),
@@ -198,7 +314,13 @@ export function AdminMediaUploader({
 
   const handleOpenPreview = async () => {
     if (!currentValue) return;
-    if (!isPrivate && (currentValue.startsWith("http") || currentValue.startsWith("/api/media/public"))) {
+    if (
+      !isPrivate &&
+      (currentValue.startsWith("http") ||
+        currentValue.startsWith("/api/media/public") ||
+        currentValue.startsWith("/api/media/covers/") ||
+        currentValue.startsWith("/covers/"))
+    ) {
       setPreviewUrl(previewUrl ? null : currentValue);
       return;
     }
@@ -226,7 +348,11 @@ export function AdminMediaUploader({
   };
 
   const hasCurrent = Boolean(currentValue && currentValue.trim());
-  const IconComp = isImage ? ImageIcon : purpose === "EBOOK_PDF" ? FileText : Video;
+  const IconComp = isImage
+    ? ImageIcon
+    : purpose === "EBOOK_PDF" || purpose === "STRATEGY_PDF"
+    ? FileText
+    : Video;
 
   return (
     <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5">
@@ -268,7 +394,7 @@ export function AdminMediaUploader({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={uploading || storageConfigured === false}
+          disabled={uploading || (!isImage && storageConfigured === false)}
           onClick={() => inputRef.current?.click()}
           className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${accentBtn}`}
         >
@@ -281,7 +407,7 @@ export function AdminMediaUploader({
             <>
               <UploadCloud className="w-3.5 h-3.5" />
               <span>
-                {storageConfigured === false
+                {!isImage && storageConfigured === false
                   ? "Device Upload Unavailable (R2 Off)"
                   : hasCurrent
                     ? "Replace From Device"
@@ -325,12 +451,16 @@ export function AdminMediaUploader({
         )}
       </div>
 
-      {storageConfigured === false && (
+      {storageConfigured === false && isPrivate && (
         <div className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-lg">
-          Direct device uploads are disabled because Cloudflare R2 object storage is not configured.
-          {isPrivate
-            ? " Use Bundled PDF Assignment above or contact the developer to bundle new files."
-            : " Enter an HTTPS image URL or a bundled /covers/... path below."}
+          Direct PDF/video uploads from device are unavailable because external object storage (R2) is not configured.
+          Use Bundled PDF Assignment above or contact the developer to bundle new protected files.
+        </div>
+      )}
+
+      {storageConfigured === false && isImage && (
+        <div className="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-2 rounded-lg">
+          Direct device cover upload is active (JPEG, PNG, WebP up to 2 MB — automatically optimized for fast loading).
         </div>
       )}
 
@@ -376,17 +506,17 @@ export function AdminMediaUploader({
       )}
 
       {/* Inline preview */}
-      {previewUrl && (
+      {(previewUrl || (isImage && hasCurrent && !uploading)) && (
         <div className="pt-1">
           {isImage && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={previewUrl}
+              src={previewUrl || currentValue || ""}
               alt="Asset preview"
               className="max-h-40 rounded-xl border border-slate-200 object-contain bg-white"
             />
           )}
-          {purpose === "COURSE_VIDEO" && (
+          {purpose === "COURSE_VIDEO" && previewUrl && (
             <video
               src={previewUrl}
               controls
@@ -394,7 +524,7 @@ export function AdminMediaUploader({
               className="w-full max-h-56 rounded-xl border border-slate-200 bg-black"
             />
           )}
-          {purpose === "EBOOK_PDF" && (
+          {(purpose === "EBOOK_PDF" || purpose === "STRATEGY_PDF") && previewUrl && (
             <div className="text-[11px] bg-white border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-700">
                 Short-lived admin preview ready (120s expiry).
@@ -417,7 +547,7 @@ export function AdminMediaUploader({
         <input
           type="url"
           placeholder={urlPlaceholder}
-          value={currentValue?.startsWith("http") ? currentValue : ""}
+          value={currentValue && /^https?:\/\//i.test(currentValue) ? currentValue : ""}
           onChange={(e) => onUrlChange(e.target.value)}
           className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
         />

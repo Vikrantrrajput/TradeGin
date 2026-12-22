@@ -5,6 +5,7 @@ import { BookOpen, GraduationCap, ChevronRight, Layers, ShieldCheck } from "luci
 import { EbookCard } from "@/components/products/EbookCard";
 import { CourseCard } from "@/components/products/CourseCard";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const dynamic = "force-dynamic";
 
@@ -175,7 +176,7 @@ export default async function CategoryPage({ params }: Props) {
         )}
 
         {/* Courses Section */}
-        {courses.length > 0 && (
+        {isCoursesModuleEnabled() && courses.length > 0 && (
           <section>
             <div className="flex items-center justify-between mb-8 pb-4 border-b border-slate-800">
               <div>
