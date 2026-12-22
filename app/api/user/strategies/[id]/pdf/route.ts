@@ -3,7 +3,7 @@ import { MediaAssetStatus, MediaVisibility } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkProductEntitlement } from "@/lib/services";
-import { createSignedReadUrl, isPrivateStorageKey, isStorageConfigured } from "@/lib/storage";
+import { createSignedReadUrl, isDbPdfKey, isPrivateStorageKey, isStorageConfigured } from "@/lib/storage";
 import { extractBundledPdfId, isBundledPdfKey, resolveBundledPdfFile } from "@/lib/bundled-pdfs";
 
 export const dynamic = "force-dynamic";
@@ -103,6 +103,36 @@ export async function GET(
           mode: "BUNDLED_PDF",
           signedUrl: `/api/user/strategies/${encodeURIComponent(dbStrategy.id)}/pdf/file`,
           fileName: dbStrategy.fileName || resolved.entry.defaultFileName,
+          expiresInSeconds: 300,
+        },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (isDbPdfKey(dbStrategy.fileKey)) {
+      const asset = await prisma.mediaAsset.findUnique({
+        where: { objectKey: dbStrategy.fileKey },
+        select: { id: true, status: true, visibility: true, strategyId: true, originalName: true },
+      });
+
+      if (
+        !asset ||
+        asset.status !== MediaAssetStatus.READY ||
+        asset.visibility !== MediaVisibility.PRIVATE ||
+        (asset.strategyId && asset.strategyId !== dbStrategy.id)
+      ) {
+        return NextResponse.json(
+          { error: "Protected strategy PDF asset is unavailable or mismatched." },
+          { status: 403, headers: NO_STORE_HEADERS }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          mode: "DB_PDF",
+          signedUrl: `/api/user/strategies/${encodeURIComponent(dbStrategy.id)}/pdf/file`,
+          fileName: dbStrategy.fileName || asset.originalName || `${dbStrategy.title}.pdf`,
           expiresInSeconds: 300,
         },
         { headers: NO_STORE_HEADERS }

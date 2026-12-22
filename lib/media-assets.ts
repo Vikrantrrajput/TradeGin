@@ -4,6 +4,7 @@ import {
   deleteStorageObject,
   extractDbCoverKey,
   isDbCoverKey,
+  isDbPdfKey,
   isPrivateStorageKey,
   isPublicStorageKey,
   resolvePublicMediaUrl,
@@ -143,6 +144,45 @@ export async function resolveAndBindMediaAsset(params: {
     };
   }
 
+  if (isDbPdfKey(trimmed)) {
+    const validPdfPurpose =
+      (productType === "EBOOK" && expectedPurpose === MediaPurpose.EBOOK_PDF) ||
+      (productType === "STRATEGY" && expectedPurpose === MediaPurpose.STRATEGY_PDF);
+    if (!validPdfPurpose) {
+      throw new Error("DB-stored PDFs can only be bound as eBook or Strategy PDFs.");
+    }
+    const existingPdf = await prisma.mediaAsset.findUnique({
+      where: { objectKey: trimmed },
+    });
+    if (
+      !existingPdf ||
+      existingPdf.status !== MediaAssetStatus.READY ||
+      existingPdf.visibility !== MediaVisibility.PRIVATE ||
+      !existingPdf.binaryData
+    ) {
+      throw new Error("Referenced uploaded PDF asset is missing or unavailable.");
+    }
+    if (isForeignAsset(existingPdf)) {
+      throw new Error("Cannot reference another product's uploaded PDF asset.");
+    }
+    if (productId) {
+      await prisma.mediaAsset.update({
+        where: { id: existingPdf.id },
+        data:
+          productType === "EBOOK"
+            ? { ebookId: productId }
+            : { strategyId: productId },
+      });
+    }
+    return {
+      objectKey: existingPdf.objectKey,
+      publicUrl: null,
+      fileName: existingPdf.originalName,
+      mimeType: existingPdf.mimeType,
+      sizeBytes: existingPdf.sizeBytes,
+    };
+  }
+
   if (isPrivateStorageKey(trimmed) || isPublicStorageKey(trimmed)) {
     const existing = await prisma.mediaAsset.findUnique({
       where: { objectKey: trimmed },
@@ -205,7 +245,7 @@ export async function retireUnusedMediaKeys(candidateKeys: Array<string | null |
     const dbCover = extractDbCoverKey(trimmed);
     if (dbCover) {
       normalizedKeys.push(dbCover);
-    } else if (isPrivateStorageKey(trimmed) || isPublicStorageKey(trimmed)) {
+    } else if (isDbPdfKey(trimmed) || isPrivateStorageKey(trimmed) || isPublicStorageKey(trimmed)) {
       normalizedKeys.push(trimmed);
     }
   }
@@ -263,13 +303,13 @@ export async function retireUnusedMediaKeys(candidateKeys: Array<string | null |
         data: {
           status: MediaAssetStatus.DELETED,
           deletedAt: new Date(),
-          ...(isDbCoverKey(key) ? { binaryData: null } : {}),
+          ...(isDbCoverKey(key) || isDbPdfKey(key) ? { binaryData: null } : {}),
         },
       });
-      if (!isDbCoverKey(key)) {
+      if (!isDbCoverKey(key) && !isDbPdfKey(key)) {
         await deleteStorageObject(key, asset.visibility);
       }
-    } else if (!isDbCoverKey(key)) {
+    } else if (!isDbCoverKey(key) && !isDbPdfKey(key)) {
       await deleteStorageObject(
         key,
         isPublicStorageKey(key) ? MediaVisibility.PUBLIC : MediaVisibility.PRIVATE

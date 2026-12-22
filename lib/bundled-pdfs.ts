@@ -273,6 +273,90 @@ export function buildProtectedPdfStreamResponse(params: {
   });
 }
 
+/**
+ * Streams a validated in-memory PDF buffer with HTTP Range (206) support and strict private cache headers.
+ */
+export function buildProtectedPdfBufferResponse(params: {
+  buffer: Uint8Array;
+  rangeHeader: string | null;
+}): Response {
+  const { buffer, rangeHeader } = params;
+  const sizeBytes = buffer.byteLength;
+
+  const baseHeaders: Record<string, string> = {
+    "Content-Type": "application/pdf",
+    "Content-Disposition": "inline",
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "no-store, no-cache, must-revalidate, private",
+    Pragma: "no-cache",
+    Expires: "0",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow",
+    "Cross-Origin-Resource-Policy": "same-origin",
+  };
+
+  if (rangeHeader) {
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+    if (!match) {
+      return new Response("Invalid Range header", {
+        status: 416,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes */${sizeBytes}`,
+        },
+      });
+    }
+
+    const startStr = match[1];
+    const endStr = match[2];
+    let start = startStr ? Number.parseInt(startStr, 10) : 0;
+    let end = endStr ? Number.parseInt(endStr, 10) : sizeBytes - 1;
+
+    if (!startStr && endStr) {
+      const suffixLen = Number.parseInt(endStr, 10);
+      start = Math.max(0, sizeBytes - suffixLen);
+      end = sizeBytes - 1;
+    }
+
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      start < 0 ||
+      end < start ||
+      start >= sizeBytes
+    ) {
+      return new Response("Requested range not satisfiable", {
+        status: 416,
+        headers: {
+          ...baseHeaders,
+          "Content-Range": `bytes */${sizeBytes}`,
+        },
+      });
+    }
+
+    end = Math.min(end, sizeBytes - 1);
+    const chunkLen = end - start + 1;
+    const slice = buffer.subarray(start, end + 1);
+
+    return new Response(Buffer.from(slice), {
+      status: 206,
+      headers: {
+        ...baseHeaders,
+        "Content-Range": `bytes ${start}-${end}/${sizeBytes}`,
+        "Content-Length": String(chunkLen),
+      },
+    });
+  }
+
+  return new Response(Buffer.from(buffer), {
+    status: 200,
+    headers: {
+      ...baseHeaders,
+      "Content-Length": String(sizeBytes),
+    },
+  });
+}
+
 function nodeStreamToWebStream(nodeStream: fs.ReadStream): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     start(controller) {

@@ -1,8 +1,11 @@
+import { MediaAssetStatus, MediaVisibility } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkProductEntitlement } from "@/lib/services";
+import { isDbPdfKey } from "@/lib/storage";
 import {
+  buildProtectedPdfBufferResponse,
   buildProtectedPdfStreamResponse,
   extractBundledPdfId,
   isBundledPdfKey,
@@ -81,9 +84,34 @@ export async function GET(
       );
     }
 
+    if (isDbPdfKey(dbEbook.fileKey)) {
+      const asset = await prisma.mediaAsset.findUnique({
+        where: { objectKey: dbEbook.fileKey },
+        select: { status: true, visibility: true, ebookId: true, binaryData: true },
+      });
+
+      if (
+        !asset ||
+        asset.status !== MediaAssetStatus.READY ||
+        asset.visibility !== MediaVisibility.PRIVATE ||
+        !asset.binaryData ||
+        (asset.ebookId && asset.ebookId !== dbEbook.id)
+      ) {
+        return NextResponse.json(
+          { error: "Protected PDF document is unavailable." },
+          { status: 404, headers: NO_STORE_HEADERS }
+        );
+      }
+
+      return buildProtectedPdfBufferResponse({
+        buffer: asset.binaryData,
+        rangeHeader: req.headers.get("range"),
+      });
+    }
+
     if (!isBundledPdfKey(dbEbook.fileKey)) {
       return NextResponse.json(
-        { error: "No bundled PDF is attached to this eBook." },
+        { error: "No private PDF is attached to this eBook." },
         { status: 404, headers: NO_STORE_HEADERS }
       );
     }

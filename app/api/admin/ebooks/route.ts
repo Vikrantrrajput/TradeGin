@@ -10,7 +10,7 @@ import { z } from "zod";
 const createEbookSchema = z.object({
   title: z.string().min(3, "Title must be at least 3 characters").max(200),
   shortDescription: z.string().min(10, "Short description must be at least 10 characters").max(500),
-  description: z.string().min(20, "Detailed description must be at least 20 characters"),
+  description: z.string().optional().default(""),
   price: z.number().positive("Price must be a positive number"),
   category: z.string().optional().default("Price Action"),
   coverImage: z.string().optional().nullable(),
@@ -182,7 +182,7 @@ export async function POST(req: NextRequest) {
           title,
           slug,
           shortDescription,
-          description,
+          description: description.trim() || shortDescription,
           price,
           coverImage: resolvedCoverUrl,
           fileKey: resolvedPdf?.objectKey || null,

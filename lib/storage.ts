@@ -196,6 +196,91 @@ export function isDbCoverKey(key?: string | null): key is string {
   return /^db-cover\/[a-f0-9-]{36}\.(jpg|jpeg|png|webp)$/.test(trimmed);
 }
 
+export function isDbPdfKey(key?: string | null): key is string {
+  if (!key || typeof key !== "string") return false;
+  const trimmed = key.trim();
+  return /^db-pdf\/[a-f0-9-]{36}\.pdf$/.test(trimmed);
+}
+
+export const MAX_DB_PDF_BYTES = 3 * 1024 * 1024; // 3 MB per PDF (safe under Netlify 6 MB limit)
+
+export function getMediaQuotaBytes(): number {
+  const mb = Number(process.env.MEDIA_QUOTA_MB || "250");
+  const safeMb = Number.isFinite(mb) && mb > 0 ? mb : 250;
+  return Math.round(safeMb * 1024 * 1024);
+}
+
+export function validatePdfBufferStructure(
+  buf: Uint8Array
+): { valid: true } | { valid: false; error: string } {
+  if (!buf || buf.length <= 0) {
+    return { valid: false, error: "PDF file is empty." };
+  }
+  if (buf.length > MAX_DB_PDF_BYTES) {
+    return { valid: false, error: "PDF file exceeds the 3 MB maximum upload limit." };
+  }
+  if (buf.length < 64) {
+    return { valid: false, error: "File is too small to be a valid PDF document." };
+  }
+  // Reject Windows PE/ELF/script headers explicitly
+  if (
+    (buf[0] === 0x4d && buf[1] === 0x5a) || // MZ
+    (buf[0] === 0x7f && buf[1] === 0x45 && buf[2] === 0x4c && buf[3] === 0x46) || // ELF
+    (buf[0] === 0x23 && buf[1] === 0x21) // #!
+  ) {
+    return { valid: false, error: "Executable or script files are strictly prohibited." };
+  }
+  if (!matchesExpectedMagicBytes(buf, "application/pdf")) {
+    return { valid: false, error: "Invalid PDF signature. Only genuine PDF documents are allowed." };
+  }
+
+  const headChunk = Buffer.from(buf.subarray(0, Math.min(buf.length, 4096))).toString("latin1");
+  const versionMatch = /^%PDF-(\d+\.\d+)/.exec(headChunk);
+  if (!versionMatch) {
+    return { valid: false, error: "Missing valid PDF version header." };
+  }
+
+  const tailStart = Math.max(0, buf.length - 4096);
+  const tailChunk = Buffer.from(buf.subarray(tailStart)).toString("latin1");
+  if (!tailChunk.includes("%%EOF")) {
+    return {
+      valid: false,
+      error: "PDF appears truncated or corrupted (missing %%EOF trailer).",
+    };
+  }
+
+  const bodySample =
+    buf.length <= 65536
+      ? Buffer.from(buf).toString("latin1")
+      : headChunk + tailChunk;
+  const hasObjects =
+    /\d+\s+\d+\s+obj\b/.test(bodySample) ||
+    headChunk.includes("obj") ||
+    tailChunk.includes("endobj");
+  if (!hasObjects && !tailChunk.includes("startxref")) {
+    return {
+      valid: false,
+      error: "PDF document structure appears malformed or unreadable.",
+    };
+  }
+
+  // Reject password-protected / encrypted PDFs that pdf.js viewer cannot open seamlessly
+  const tailWindow = Buffer.from(
+    buf.subarray(Math.max(0, buf.length - 16384))
+  ).toString("latin1");
+  if (
+    /\/Encrypt\s*(?:<<|\d+\s+\d+\s+R)/.test(tailWindow) ||
+    /\/Encrypt\s*(?:<<|\d+\s+\d+\s+R)/.test(headChunk)
+  ) {
+    return {
+      valid: false,
+      error: "Encrypted or password-protected PDFs are not supported. Upload an unlocked PDF.",
+    };
+  }
+
+  return { valid: true };
+}
+
 export function extractDbCoverKey(value?: string | null): string | null {
   if (!value || typeof value !== "string") return null;
   const raw = value.trim();
