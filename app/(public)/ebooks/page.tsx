@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BookOpen, Search, ShieldCheck, GraduationCap } from "lucide-react";
 import { EbookCard } from "@/components/products/EbookCard";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const metadata = {
   title: "Trading eBooks — TradeGin",
@@ -28,6 +29,7 @@ export default async function EbooksCatalogPage() {
     slug: b.slug,
     shortDescription: b.shortDescription || "",
     price: Number(b.price),
+    coverImage: b.coverImage || null,
     category: {
       name: b.category?.name || "General Trading",
       slug: b.category?.slug || "general-trading",
@@ -109,10 +111,11 @@ export default async function EbooksCatalogPage() {
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
               <Link
-                href="/courses"
+                href={isCoursesModuleEnabled() ? "/courses" : "/strategies"}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
               >
-                <GraduationCap className="w-4 h-4" /> Explore Courses
+                <GraduationCap className="w-4 h-4" />{" "}
+                {isCoursesModuleEnabled() ? "Explore Courses" : "Explore Strategies"}
               </Link>
               <Link
                 href="/"

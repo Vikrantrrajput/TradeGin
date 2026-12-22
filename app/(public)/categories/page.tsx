@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FolderTree, BookOpen, GraduationCap, ChevronRight, Layers, Sparkles } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getDevCategories, getDevEbooks, getDevCourses } from "@/lib/dev-store";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const metadata: Metadata = {
   title: "Product Categories & Learning Paths | TradeGin",
@@ -83,10 +84,10 @@ export default async function CategoriesCatalogPage() {
               New learning tracks and product categories are currently being added. Check back soon.
             </p>
             <Link
-              href="/courses"
+              href={isCoursesModuleEnabled() ? "/courses" : "/strategies"}
               className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 transition-colors"
             >
-              Browse All Courses
+              {isCoursesModuleEnabled() ? "Browse All Courses" : "Browse Trading Strategies"}
             </Link>
           </div>
         ) : (
@@ -103,7 +104,13 @@ export default async function CategoriesCatalogPage() {
                       <FolderTree className="w-5 h-5" />
                     </div>
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-100">
-                      {cat.type === "COURSE" ? "Courses Track" : cat.type === "EBOOK" ? "eBooks Track" : "All Products"}
+                      {cat.type === "COURSE"
+                        ? isCoursesModuleEnabled()
+                          ? "Courses Track"
+                          : "Strategies Track"
+                        : cat.type === "EBOOK"
+                        ? "eBooks Track"
+                        : "All Products"}
                     </span>
                   </div>
 
@@ -122,11 +129,15 @@ export default async function CategoriesCatalogPage() {
                       <BookOpen className="w-3.5 h-3.5 text-slate-400" />
                       <span>{cat.ebooksCount} eBooks</span>
                     </span>
-                    <span className="text-slate-300">•</span>
-                    <span className="flex items-center gap-1">
-                      <GraduationCap className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{cat.coursesCount} Courses</span>
-                    </span>
+                    {isCoursesModuleEnabled() && (
+                      <>
+                        <span className="text-slate-300">•</span>
+                        <span className="flex items-center gap-1">
+                          <GraduationCap className="w-3.5 h-3.5 text-slate-400" />
+                          <span>{cat.coursesCount} Courses</span>
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <span className="inline-flex items-center gap-1 text-emerald-600 font-bold group-hover:translate-x-1 transition-transform">

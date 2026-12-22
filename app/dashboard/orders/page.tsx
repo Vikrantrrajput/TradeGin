@@ -13,12 +13,14 @@ import {
   Tag,
   Receipt,
   RotateCcw,
+  TrendingUp,
 } from "lucide-react";
+import { COURSES_ENABLED } from "@/lib/features";
 
 interface OrderItem {
   id: string;
   productId: string;
-  productType: "EBOOK" | "COURSE";
+  productType: "EBOOK" | "COURSE" | "STRATEGY";
   productTitle: string;
   productSlug: string;
   productThumbnail: string | null;
@@ -92,7 +94,7 @@ export default function UserOrdersPage() {
           </div>
           <h3 className="text-lg font-bold text-slate-900 mb-1">No Orders Found</h3>
           <p className="text-sm text-slate-500 max-w-sm mx-auto mb-6">
-            You haven't completed any digital purchases yet. Explore our library of trading eBooks and masterclasses!
+            You haven&apos;t completed any digital purchases yet. Explore our library of trading eBooks and {COURSES_ENABLED ? "courses" : "strategies"}!
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
@@ -102,10 +104,18 @@ export default function UserOrdersPage() {
               <BookOpen className="w-4 h-4" /> Browse eBooks
             </Link>
             <Link
-              href="/courses"
+              href={COURSES_ENABLED ? "/courses" : "/strategies"}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
             >
-              <GraduationCap className="w-4 h-4" /> Explore Courses
+              {COURSES_ENABLED ? (
+                <>
+                  <GraduationCap className="w-4 h-4" /> Explore Courses
+                </>
+              ) : (
+                <>
+                  <TrendingUp className="w-4 h-4" /> Explore Strategies
+                </>
+              )}
             </Link>
           </div>
         </div>
@@ -132,6 +142,8 @@ export default function UserOrdersPage() {
                   <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 border border-slate-200/60 font-bold">
                     {order.productType === "EBOOK" ? (
                       <BookOpen className="w-6 h-6 text-emerald-600" />
+                    ) : order.productType === "STRATEGY" ? (
+                      <TrendingUp className="w-6 h-6 text-indigo-600" />
                     ) : (
                       <GraduationCap className="w-6 h-6 text-indigo-600" />
                     )}
@@ -204,6 +216,13 @@ export default function UserOrdersPage() {
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
                         >
                           <BookOpen className="w-3.5 h-3.5" /> Read eBook
+                        </Link>
+                      ) : order.productType === "STRATEGY" ? (
+                        <Link
+                          href={`/dashboard/library/strategy/${order.productId}`}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors"
+                        >
+                          <TrendingUp className="w-3.5 h-3.5" /> Read Strategy
                         </Link>
                       ) : (
                         <Link

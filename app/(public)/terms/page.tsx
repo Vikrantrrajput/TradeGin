@@ -1,9 +1,15 @@
+import { getReferralSettings } from "@/lib/services";
+
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Terms of Service — TradeGin",
   description: "Terms and conditions governing the use of TradeGin digital trading educational products and platform services.",
 };
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const { minWithdrawal } = await getReferralSettings();
+  const formattedMinWithdrawal = `₹${minWithdrawal.toLocaleString("en-IN")}`;
   return (
     <div className="bg-slate-50 min-h-screen py-16">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -55,7 +61,7 @@ export default function TermsPage() {
               TradeGin operates a performance-based referral reward program. Rewards are credited only on genuine, first-time eligible purchases made by authentic referred individuals. Self-referrals, artificial account creation, spamming, and fraudulent schemes are prohibited. TradeGin reserves the right to audit, freeze, or reverse referral earnings found in violation of fair usage policies.
             </p>
             <p>
-              Withdrawals to UPI are processed upon meeting the minimum threshold of ₹500, subject to administrative identity and payout verification.
+              Withdrawals to UPI are processed upon meeting the minimum threshold of {formattedMinWithdrawal}, subject to administrative identity and payout verification.
             </p>
           </section>
 

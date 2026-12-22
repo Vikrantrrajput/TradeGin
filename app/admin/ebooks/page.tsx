@@ -688,11 +688,11 @@ export default function AdminEbooksPage() {
                     purpose="EBOOK_COVER"
                     label="Cover Image"
                     accept="image/jpeg,image/png,image/webp"
-                    maxSizeMb={5}
+                    maxSizeMb={2}
                     productId={editingId}
                     currentValue={formData.coverImage}
                     urlPlaceholder="https://images.unsplash.com/photo-..."
-                    helperText="JPEG, PNG, or WebP up to 5 MB."
+                    helperText="JPEG, PNG, or WebP up to 2 MB (optimized & stored persistently in DB)."
                     accentColor="emerald"
                     onUploaded={(meta) =>
                       setFormData((prev) => ({

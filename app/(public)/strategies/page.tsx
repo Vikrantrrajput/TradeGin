@@ -2,6 +2,7 @@ import Link from "next/link";
 import { TrendingUp, ShieldCheck, Sparkles, BookOpen, GraduationCap, Zap, Target } from "lucide-react";
 import { StrategyCard } from "@/components/products/StrategyCard";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const metadata = {
   title: "High-Probability Trading Strategies — TradeGin",
@@ -11,6 +12,7 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function StrategiesCatalogPage() {
+  const coursesEnabled = isCoursesModuleEnabled();
   let dbStrategies: any[] = [];
   try {
     dbStrategies = await prisma.strategy.findMany({
@@ -62,10 +64,11 @@ export default async function StrategiesCatalogPage() {
                 <BookOpen className="w-4 h-4" /> Browse eBooks
               </Link>
               <Link
-                href="/courses"
+                href={coursesEnabled ? "/courses" : "/ebooks"}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
               >
-                <GraduationCap className="w-4 h-4" /> Explore Courses
+                <GraduationCap className="w-4 h-4" />{" "}
+                {coursesEnabled ? "Explore Courses" : "View Strategy eBooks"}
               </Link>
             </div>
           </div>
@@ -108,6 +111,10 @@ export default async function StrategiesCatalogPage() {
                   rules={s.rules || []}
                   indicatorBadge={s.indicatorBadge || "Pure Price Action"}
                   difficulty={s.difficulty}
+                  price={Number(s.price ?? 0)}
+                  coverImage={s.coverImage || null}
+                  hasPdf={Boolean(s.fileKey)}
+                  pages={s.pages || null}
                 />
               ))}
             </div>
@@ -128,10 +135,10 @@ export default async function StrategiesCatalogPage() {
             </div>
           </div>
           <Link
-            href="/courses"
+            href={coursesEnabled ? "/courses" : "/ebooks"}
             className="shrink-0 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors border border-white/10"
           >
-            Learn Risk Systems
+            {coursesEnabled ? "Learn Risk Systems" : "Browse eBooks Library"}
           </Link>
         </div>
       </div>

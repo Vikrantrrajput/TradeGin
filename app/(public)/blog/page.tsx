@@ -2,6 +2,7 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { BookOpen, Sparkles, GraduationCap, Clock, User, ArrowRight, FileText } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const metadata: Metadata = {
   title: "Trading Guides & Market Insights | TradeGin Blog",
@@ -66,10 +67,11 @@ export default async function BlogListingPage() {
                 <BookOpen className="w-4 h-4" /> Browse eBooks
               </Link>
               <Link
-                href="/courses"
+                href={isCoursesModuleEnabled() ? "/courses" : "/strategies"}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-colors border border-slate-700"
               >
-                <GraduationCap className="w-4 h-4" /> Explore Courses
+                <GraduationCap className="w-4 h-4" />{" "}
+                {isCoursesModuleEnabled() ? "Explore Courses" : "Explore Strategies"}
               </Link>
             </div>
           </div>

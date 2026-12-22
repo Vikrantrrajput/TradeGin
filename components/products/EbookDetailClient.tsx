@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   BookOpen,
@@ -24,6 +25,7 @@ export interface PublicEbookDetail {
   shortDescription: string;
   description: string;
   price: number;
+  coverImage?: string | null;
   category: { name: string; slug: string };
   featured: boolean;
   whatYouWillLearn: string[];
@@ -229,13 +231,24 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
             <div className="sticky top-24 bg-white rounded-3xl p-6 sm:p-7 border border-slate-200 shadow-xl space-y-6">
               {/* Cover */}
               <div className="relative aspect-[3/2] w-full rounded-2xl bg-gradient-to-br from-slate-900 to-emerald-950 p-6 flex flex-col justify-between overflow-hidden shadow-inner">
-                <div className="flex items-center justify-between">
+                {ebook.coverImage && (
+                  <>
+                    <Image
+                      src={ebook.coverImage}
+                      alt={ebook.title}
+                      fill
+                      className="object-cover opacity-50"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-slate-950/50" />
+                  </>
+                )}
+                <div className="relative z-10 flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
                     TradeGin Digital Edition
                   </span>
                   <BookOpen className="w-5 h-5 text-emerald-400" />
                 </div>
-                <div>
+                <div className="relative z-10">
                   <h3 className="text-white font-black text-lg line-clamp-2 leading-tight">
                     {ebook.title}
                   </h3>

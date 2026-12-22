@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { MediaPurpose } from "@prisma/client";
 import { requireAdmin, verifyLiveDbAdmin } from "@/lib/api-helpers";
+import { isCoursesModuleEnabled } from "@/lib/features";
 import { prisma } from "@/lib/db";
 import { resolveAndBindMediaAsset, retireUnusedMediaKeys } from "@/lib/media-assets";
 import { slugify } from "@/lib/utils";
@@ -75,6 +76,13 @@ export async function POST(req: NextRequest) {
 
     const liveErr = await verifyLiveDbAdmin(session.user.id);
     if (liveErr) return liveErr;
+
+    if (!isCoursesModuleEnabled()) {
+      return NextResponse.json(
+        { error: "Courses module is currently disabled. New course creation is temporarily unavailable." },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     const body = await req.json();
     const parsed = createCourseSchema.safeParse(body);

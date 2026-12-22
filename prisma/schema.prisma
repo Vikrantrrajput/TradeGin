@@ -16,6 +16,7 @@ enum Role {
 enum ProductType {
   EBOOK
   COURSE
+  STRATEGY
 }
 
 enum PaymentStatus {
@@ -66,6 +67,8 @@ enum MediaPurpose {
   EBOOK_PDF
   COURSE_THUMBNAIL
   COURSE_VIDEO
+  STRATEGY_COVER
+  STRATEGY_PDF
 }
 
 enum MediaAssetStatus {
@@ -501,22 +504,30 @@ model WebhookEvent {
 }
 
 model Strategy {
-  id             String   @id @default(cuid())
-  title          String
-  slug           String   @unique
-  category       String
-  timeframe      String?
-  winRate        String?
-  riskReward     String?
-  market         String?
-  description    String   @db.Text
-  rules          String[]
-  indicatorBadge String?
-  difficulty     String   @default("Intermediate")
-  active         Boolean  @default(true)
-  featured       Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String   @id @default(cuid())
+  title            String
+  slug             String   @unique
+  category         String
+  timeframe        String?
+  winRate          String?
+  riskReward       String?
+  market           String?
+  description      String   @db.Text
+  rules            String[]
+  indicatorBadge   String?
+  difficulty       String   @default("Intermediate")
+  price            Decimal  @default(0) @db.Decimal(10, 2)
+  coverImage       String?
+  fileKey          String?
+  fileName         String?
+  fileMimeType     String?
+  fileSizeBytes    Int?
+  pages            Int?
+  whatYouWillLearn String[] @default([])
+  active           Boolean  @default(true)
+  featured         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   @@index([slug])
   @@index([active])
@@ -557,6 +568,8 @@ model MediaAsset {
   ebookId          String?
   courseId         String?
   lessonId         String?
+  strategyId       String?
+  binaryData       Bytes?
   verifiedAt       DateTime?
   deletedAt        DateTime?
   createdAt        DateTime         @default(now())
@@ -569,6 +582,7 @@ model MediaAsset {
   @@index([ebookId])
   @@index([courseId])
   @@index([lessonId])
+  @@index([strategyId])
 }
 
 enum ContactMessageStatus {

@@ -6,10 +6,11 @@ import { useState, useEffect } from "react";
 import { Menu, X, TrendingUp, Bell, User, ChevronDown, LogOut, LayoutDashboard, BookOpen, GraduationCap, Shield } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
+import { COURSES_ENABLED } from "@/lib/features";
 
 const navLinks = [
   { href: "/ebooks", label: "eBooks" },
-  { href: "/courses", label: "Courses" },
+  ...(COURSES_ENABLED ? [{ href: "/courses", label: "Courses" }] : []),
   { href: "/strategies", label: "Strategies" },
   { href: "/about", label: "About" },
 ];

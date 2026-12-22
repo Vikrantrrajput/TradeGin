@@ -12,7 +12,7 @@ import { MediaPurpose, MediaVisibility } from "@prisma/client";
 export interface MediaRule {
   purpose: MediaPurpose;
   visibility: MediaVisibility;
-  prefix: "public/covers" | "private/ebooks" | "private/courses";
+  prefix: "public/covers" | "private/ebooks" | "private/courses" | "private/strategies";
   allowedMimeTypes: readonly string[];
   extensionsByMime: Record<string, string>;
   maxBytes: number;
@@ -30,8 +30,21 @@ export const MEDIA_RULES: Record<MediaPurpose, MediaRule> = {
       "image/png": "png",
       "image/webp": "webp",
     },
-    maxBytes: 5 * 1024 * 1024, // 5 MB
+    maxBytes: 2 * 1024 * 1024, // 2 MB
     label: "eBook cover image",
+  },
+  STRATEGY_COVER: {
+    purpose: MediaPurpose.STRATEGY_COVER,
+    visibility: MediaVisibility.PUBLIC,
+    prefix: "public/covers",
+    allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"],
+    extensionsByMime: {
+      "image/jpeg": "jpg",
+      "image/png": "png",
+      "image/webp": "webp",
+    },
+    maxBytes: 2 * 1024 * 1024, // 2 MB
+    label: "Strategy cover image",
   },
   COURSE_THUMBNAIL: {
     purpose: MediaPurpose.COURSE_THUMBNAIL,
@@ -43,7 +56,7 @@ export const MEDIA_RULES: Record<MediaPurpose, MediaRule> = {
       "image/png": "png",
       "image/webp": "webp",
     },
-    maxBytes: 5 * 1024 * 1024, // 5 MB
+    maxBytes: 2 * 1024 * 1024, // 2 MB
     label: "Course thumbnail image",
   },
   EBOOK_PDF: {
@@ -56,6 +69,17 @@ export const MEDIA_RULES: Record<MediaPurpose, MediaRule> = {
     },
     maxBytes: 100 * 1024 * 1024, // 100 MB
     label: "eBook PDF document",
+  },
+  STRATEGY_PDF: {
+    purpose: MediaPurpose.STRATEGY_PDF,
+    visibility: MediaVisibility.PRIVATE,
+    prefix: "private/strategies",
+    allowedMimeTypes: ["application/pdf"],
+    extensionsByMime: {
+      "application/pdf": "pdf",
+    },
+    maxBytes: 100 * 1024 * 1024, // 100 MB
+    label: "Strategy PDF document",
   },
   COURSE_VIDEO: {
     purpose: MediaPurpose.COURSE_VIDEO,
@@ -161,9 +185,36 @@ export function isValidStorageObjectKey(key?: string | null): key is string {
   if (!trimmed || trimmed.startsWith("/") || trimmed.includes("..") || trimmed.includes("\\")) {
     return false;
   }
-  return /^(public\/covers|private\/ebooks|private\/courses)\/[a-f0-9-]{36}-[a-z0-9-_]+\.[a-z0-9]+$/.test(
+  return /^(public\/covers|private\/ebooks|private\/courses|private\/strategies)\/[a-f0-9-]{36}-[a-z0-9-_]+\.[a-z0-9]+$/.test(
     trimmed
   );
+}
+
+export function isDbCoverKey(key?: string | null): key is string {
+  if (!key || typeof key !== "string") return false;
+  const trimmed = key.trim();
+  return /^db-cover\/[a-f0-9-]{36}\.(jpg|jpeg|png|webp)$/.test(trimmed);
+}
+
+export function extractDbCoverKey(value?: string | null): string | null {
+  if (!value || typeof value !== "string") return null;
+  const raw = value.trim();
+  if (/^db-cover\/[a-f0-9-]{36}\.(jpg|jpeg|png|webp)$/.test(raw)) return raw;
+  if (raw.startsWith("/api/media/covers/")) {
+    const filename = raw.slice("/api/media/covers/".length).split("?")[0];
+    const candidate = `db-cover/${filename}`;
+    return isDbCoverKey(candidate) ? candidate : null;
+  }
+  if (raw.startsWith("/api/media/public?")) {
+    try {
+      const url = new URL(raw, "http://localhost");
+      const keyParam = url.searchParams.get("key");
+      return isDbCoverKey(keyParam) ? keyParam : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export function isPrivateStorageKey(key?: string | null): key is string {
@@ -219,6 +270,9 @@ export function validateUploadRequest(params: {
 }
 
 export function resolvePublicMediaUrl(objectKey: string, cfg?: StorageConfig | null): string {
+  if (isDbCoverKey(objectKey)) {
+    return `/api/media/covers/${objectKey.slice("db-cover/".length)}`;
+  }
   const config = cfg ?? getStorageConfig();
   if (config?.publicBaseUrl) {
     return `${config.publicBaseUrl}/${objectKey}`;

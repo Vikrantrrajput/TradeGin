@@ -10,13 +10,16 @@ import {
   BookOpen,
   GraduationCap,
   FolderTree,
+  TrendingUp,
 } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getDevPurchases, getDevCourses, getDevEbooks } from "@/lib/dev-store";
+import { isCoursesModuleEnabled } from "@/lib/features";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminOverviewPage() {
+  const coursesEnabled = isCoursesModuleEnabled();
   const session = await auth();
   if (!session?.user?.id) {
     redirect("/login?callbackUrl=/admin");
@@ -41,9 +44,10 @@ export default async function AdminOverviewPage() {
   }> = [];
   let ebooksCount = 0;
   let coursesCount = 0;
+  let strategiesCount = 0;
 
   try {
-    const [salesAgg, userCount, rewardsAgg, reversalsAgg, pendingCount, orders, ebCount, csCount] = await Promise.all([
+    const [salesAgg, userCount, rewardsAgg, reversalsAgg, pendingCount, orders, ebCount, csCount, stCount] = await Promise.all([
       prisma.purchase.aggregate({
         where: { paymentStatus: "PAID" },
         _sum: { finalPrice: true },
@@ -65,6 +69,7 @@ export default async function AdminOverviewPage() {
       }),
       prisma.ebook.count({ where: { active: true } }),
       prisma.course.count({ where: { active: true } }),
+      prisma.strategy.count({ where: { active: true } }),
     ]);
 
     totalSales = Number(salesAgg._sum.finalPrice || 0);
@@ -76,12 +81,13 @@ export default async function AdminOverviewPage() {
     pendingWithdrawalsCount = pendingCount;
     ebooksCount = ebCount;
     coursesCount = csCount;
+    strategiesCount = stCount;
 
     recentOrders = orders.map((o) => ({
       id: o.id,
       customer: o.user?.name || "Customer",
       email: o.user?.email || "customer@tradegin.in",
-      product: `${o.productType === "EBOOK" ? "eBook" : "Masterclass"} (#${o.productId})`,
+      product: `${o.productType === "EBOOK" ? "eBook" : o.productType === "STRATEGY" ? "Strategy" : "Masterclass"} (#${o.productId})`,
       type: o.productType,
       amount: `₹${Number(o.finalPrice).toLocaleString("en-IN")}`,
       date: new Date(o.createdAt).toLocaleString("en-IN", {
@@ -170,13 +176,21 @@ export default async function AdminOverviewPage() {
               <ArrowDownToLine className="w-4 h-4" />
               <span>Review Withdrawals ({pendingWithdrawalsCount})</span>
             </Link>
-          ) : (
+          ) : coursesEnabled ? (
             <Link
               href="/admin/courses"
               className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-sm"
             >
               <GraduationCap className="w-4 h-4" />
               <span>Manage Courses</span>
+            </Link>
+          ) : (
+            <Link
+              href="/admin/strategies"
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-colors flex items-center gap-2 shadow-sm"
+            >
+              <TrendingUp className="w-4 h-4" />
+              <span>Manage Strategies</span>
             </Link>
           )}
         </div>
@@ -232,23 +246,43 @@ export default async function AdminOverviewPage() {
           <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors" />
         </Link>
 
-        <Link
-          href="/admin/courses"
-          className="bg-white p-6 rounded-3xl border border-slate-200/80 hover:border-indigo-300 shadow-sm transition-all group flex items-center justify-between"
-        >
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <GraduationCap className="w-6 h-6" />
+        {coursesEnabled ? (
+          <Link
+            href="/admin/courses"
+            className="bg-white p-6 rounded-3xl border border-slate-200/80 hover:border-indigo-300 shadow-sm transition-all group flex items-center justify-between"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm group-hover:text-indigo-700 transition-colors">
+                  Video Masterclasses
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{coursesCount} published masterclass(es)</p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-sm group-hover:text-indigo-700 transition-colors">
-                Video Masterclasses
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">{coursesCount} published masterclass(es)</p>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors" />
+          </Link>
+        ) : (
+          <Link
+            href="/admin/strategies"
+            className="bg-white p-6 rounded-3xl border border-slate-200/80 hover:border-indigo-300 shadow-sm transition-all group flex items-center justify-between"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <TrendingUp className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm group-hover:text-indigo-700 transition-colors">
+                  Trading Strategies
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{strategiesCount} active playbook(s)</p>
+              </div>
             </div>
-          </div>
-          <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors" />
-        </Link>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors" />
+          </Link>
+        )}
 
         <Link
           href="/admin/categories"

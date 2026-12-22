@@ -16,13 +16,18 @@ import {
 interface ProtectedPdfViewerProps {
   ebookId: string;
   ebookTitle: string;
+  apiBasePath?: string;
 }
 
 type PdfDocumentLike = Awaited<ReturnType<typeof import("pdfjs-dist")["getDocument"]>["promise"]>;
 type PdfLoadingTaskLike = ReturnType<typeof import("pdfjs-dist")["getDocument"]>;
 type PdfRenderTaskLike = { promise: Promise<unknown>; cancel: () => void };
 
-export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerProps) {
+export function ProtectedPdfViewer({
+  ebookId,
+  ebookTitle,
+  apiBasePath = "/api/user/ebooks",
+}: ProtectedPdfViewerProps) {
   const { data: session } = useSession();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pdfDocRef = useRef<PdfDocumentLike | null>(null);
@@ -44,7 +49,7 @@ export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerPr
       setLoadingDoc(true);
       setError("");
       try {
-        const res = await fetch(`/api/user/ebooks/${encodeURIComponent(ebookId)}/pdf`, {
+        const res = await fetch(`${apiBasePath}/${encodeURIComponent(ebookId)}/pdf`, {
           cache: "no-store",
         });
         const data = await res.json();
@@ -89,7 +94,7 @@ export function ProtectedPdfViewer({ ebookId, ebookTitle }: ProtectedPdfViewerPr
         void loadingTask.destroy();
       }
     };
-  }, [ebookId, reloadNonce]);
+  }, [ebookId, apiBasePath, reloadNonce]);
 
   // Render active page onto canvas with subtle viewer-bound forensic watermark
   useEffect(() => {

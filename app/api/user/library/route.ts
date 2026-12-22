@@ -52,7 +52,8 @@ export async function GET() {
       }
     }
 
-    const ebooksMap = new Map<string, any>();
+  const ebooksMap = new Map<string, any>();
+    const strategiesMap = new Map<string, any>();
     const coursesMap = new Map<string, any>();
 
     // 3. Populate products strictly from verified paid purchases
@@ -60,7 +61,35 @@ export async function GET() {
       const pid = purchase.productId;
       const ptype = purchase.productType;
 
-      if (ptype === "EBOOK") {
+      if (ptype === "STRATEGY") {
+        let dbStrategy: any = null;
+        try {
+          dbStrategy = await prisma.strategy.findFirst({
+            where: { OR: [{ id: pid }, { slug: pid }] },
+          });
+        } catch {}
+
+        if (dbStrategy) {
+          strategiesMap.set(dbStrategy.id, {
+            id: dbStrategy.id,
+            title: dbStrategy.title,
+            slug: dbStrategy.slug,
+            category: dbStrategy.category || "Trading Strategy",
+            market: dbStrategy.market,
+            timeframe: dbStrategy.timeframe,
+            pages: dbStrategy.pages || null,
+            hasPdf: Boolean(dbStrategy.fileKey),
+            coverImage: dbStrategy.coverImage || null,
+            purchasedAt: purchase.createdAt
+              ? new Date(purchase.createdAt).toLocaleDateString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                })
+              : "Unlocked",
+          });
+        }
+      } else if (ptype === "EBOOK") {
         // Look up in PostgreSQL
         let dbEb: any = null;
         try {
@@ -179,6 +208,7 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       ebooks: Array.from(ebooksMap.values()),
+      strategies: Array.from(strategiesMap.values()),
       courses: Array.from(coursesMap.values()),
     });
   } catch (error: any) {

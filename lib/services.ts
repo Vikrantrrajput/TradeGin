@@ -42,9 +42,9 @@ export async function getReferralSettings() {
   const minWithdrawal = parseFloat(map.get("min_withdrawal_amount") ?? "500") || 500;
   const commissionPercent = parseFloat(map.get("referral_commission_percent") ?? "10") || 10;
   const programEnabledRaw = map.get("referral_program_enabled") ?? "true";
-  const eligibleTypesRaw = map.get("referral_eligible_types") ?? '["EBOOK", "COURSE"]';
+  const eligibleTypesRaw = map.get("referral_eligible_types") ?? '["EBOOK", "STRATEGY", "COURSE"]';
 
-  let eligibleTypes: string[] = ["EBOOK", "COURSE"];
+  let eligibleTypes: string[] = ["EBOOK", "STRATEGY", "COURSE"];
   try {
     eligibleTypes = JSON.parse(eligibleTypesRaw);
   } catch {}
@@ -139,7 +139,7 @@ export async function createNotification({
 export async function processReferralReward(
   buyerId: string,
   purchaseId: string,
-  productType: "EBOOK" | "COURSE",
+  productType: "EBOOK" | "COURSE" | "STRATEGY",
   finalPrice: number,
   externalTx?: any
 ) {
@@ -162,8 +162,10 @@ export async function processReferralReward(
     // Check if referral program is active
     if (!settings.enabled) return;
 
-    // Check if this product type is eligible
-    if (!settings.eligibleTypes.includes(productType)) return;
+    // Check if this product type is eligible (STRATEGY defaults to EBOOK eligibility if setting predates STRATEGY)
+    const isStrategyViaEbookDefault =
+      productType === "STRATEGY" && settings.eligibleTypes.includes("EBOOK");
+    if (!settings.eligibleTypes.includes(productType) && !isStrategyViaEbookDefault) return;
 
     // Check if referred user already has a terminal referral outcome (one-time per referred user)
     const existingReferral = await tx.referral.findUnique({
@@ -544,13 +546,17 @@ export async function hasPurchased(
     });
     if (directPurchase) return true;
 
-    // 2. Resolve Course or Ebook to cross-match id and slug
-    const [course, ebook] = await Promise.all([
+    // 2. Resolve Course, Ebook, or Strategy to cross-match id and slug
+    const [course, ebook, strategy] = await Promise.all([
       prisma.course.findFirst({
         where: { OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }] },
         select: { id: true, slug: true },
       }),
       prisma.ebook.findFirst({
+        where: { OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }] },
+        select: { id: true, slug: true },
+      }),
+      prisma.strategy.findFirst({
         where: { OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }] },
         select: { id: true, slug: true },
       }),
@@ -562,6 +568,9 @@ export async function hasPurchased(
     }
     if (ebook) {
       targetProductIds.push(ebook.id, ebook.slug);
+    }
+    if (strategy) {
+      targetProductIds.push(strategy.id, strategy.slug);
     }
 
     if (targetProductIds.length > 0) {
@@ -597,7 +606,7 @@ export async function checkProductEntitlement({
 }: {
   userId?: string | null;
   productIdOrSlug: string;
-  productType: "COURSE" | "EBOOK";
+  productType: "COURSE" | "EBOOK" | "STRATEGY";
   userRole?: string | null;
 }): Promise<{ hasAccess: boolean; reason?: string; isFree?: boolean }> {
   // 1. Session check: Anonymous users have no access to protected content
@@ -647,6 +656,17 @@ export async function checkProductEntitlement({
         select: { id: true, slug: true, price: true, active: true },
       });
       if (ebook && ebook.active === true && Number(ebook.price) <= 0) {
+        return { hasAccess: true, isFree: true, reason: "FREE_PRODUCT" };
+      }
+    } else if (productType === "STRATEGY") {
+      const strategy = await prisma.strategy.findFirst({
+        where: {
+          OR: [{ id: productIdOrSlug }, { slug: productIdOrSlug }],
+          active: true,
+        },
+        select: { id: true, slug: true, price: true, active: true },
+      });
+      if (strategy && strategy.active === true && Number(strategy.price) <= 0) {
         return { hasAccess: true, isFree: true, reason: "FREE_PRODUCT" };
       }
     }

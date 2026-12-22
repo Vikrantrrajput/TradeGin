@@ -278,19 +278,19 @@ export default function WithdrawalsPage() {
                   <div className={`flex flex-wrap items-center gap-1.5 ${withdrawalsEnabled ? "" : "opacity-50"}`}>
                     <button
                       type="button"
-                      disabled={!withdrawalsEnabled || balance < 500}
-                      onClick={() => setAmount(500)}
+                      disabled={!withdrawalsEnabled || balance < minThreshold}
+                      onClick={() => setAmount(minThreshold)}
                       className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 disabled:hover:bg-slate-100 text-slate-700 disabled:text-slate-400 rounded-md disabled:cursor-not-allowed"
                     >
-                      ₹500
+                      ₹{minThreshold.toLocaleString("en-IN")}
                     </button>
                     <button
                       type="button"
-                      disabled={!withdrawalsEnabled || balance < 1000}
-                      onClick={() => setAmount(1000)}
+                      disabled={!withdrawalsEnabled || balance < minThreshold * 2}
+                      onClick={() => setAmount(minThreshold * 2)}
                       className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 hover:bg-slate-200 disabled:hover:bg-slate-100 text-slate-700 disabled:text-slate-400 rounded-md disabled:cursor-not-allowed"
                     >
-                      ₹1000
+                      ₹{(minThreshold * 2).toLocaleString("en-IN")}
                     </button>
                     <button
                       type="button"

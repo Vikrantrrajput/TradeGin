@@ -33,6 +33,7 @@ async function getActiveEbook(slugOrId: string): Promise<PublicEbookDetail | nul
         shortDescription: dbEbook.shortDescription,
         description: dbEbook.description || dbEbook.shortDescription,
         price: Number(dbEbook.price),
+        coverImage: dbEbook.coverImage || null,
         category: dbEbook.category
           ? { name: dbEbook.category.name, slug: dbEbook.category.slug }
           : { name: "Trading Guide", slug: "trading-guide" },
@@ -59,6 +60,7 @@ async function getActiveEbook(slugOrId: string): Promise<PublicEbookDetail | nul
         shortDescription: devEb.shortDescription || "",
         description: devEb.description || devEb.shortDescription || "",
         price: Number(devEb.price),
+        coverImage: devEb.coverImage || null,
         category: { name: devEb.category || "Price Action", slug: "price-action" },
         featured: Boolean(devEb.featured),
         whatYouWillLearn: devEb.whatYouWillLearn || [],

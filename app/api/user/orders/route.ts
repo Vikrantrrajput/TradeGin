@@ -23,8 +23,9 @@ export async function GET() {
     // Resolve product details in bulk
     const ebookIds = purchases.filter((p) => p.productType === "EBOOK").map((p) => p.productId);
     const courseIds = purchases.filter((p) => p.productType === "COURSE").map((p) => p.productId);
+    const strategyIds = purchases.filter((p) => p.productType === "STRATEGY").map((p) => p.productId);
 
-    const [ebooks, courses] = await Promise.all([
+    const [ebooks, courses, strategies] = await Promise.all([
       prisma.ebook.findMany({
         where: { id: { in: ebookIds } },
         select: { id: true, title: true, slug: true, coverImage: true },
@@ -33,10 +34,15 @@ export async function GET() {
         where: { id: { in: courseIds } },
         select: { id: true, title: true, slug: true, thumbnail: true },
       }),
+      prisma.strategy.findMany({
+        where: { id: { in: strategyIds } },
+        select: { id: true, title: true, slug: true, coverImage: true },
+      }),
     ]);
 
     const ebookMap = new Map(ebooks.map((e) => [e.id, e]));
     const courseMap = new Map(courses.map((c) => [c.id, c]));
+    const strategyMap = new Map(strategies.map((s) => [s.id, s]));
 
     const orders = purchases.map((p) => {
       let productTitle = "Trading Digital Asset";
@@ -45,6 +51,13 @@ export async function GET() {
 
       if (p.productType === "EBOOK") {
         const item = ebookMap.get(p.productId);
+        if (item) {
+          productTitle = item.title;
+          productSlug = item.slug;
+          productThumbnail = item.coverImage;
+        }
+      } else if (p.productType === "STRATEGY") {
+        const item = strategyMap.get(p.productId);
         if (item) {
           productTitle = item.title;
           productSlug = item.slug;
@@ -79,7 +92,7 @@ export async function GET() {
       };
     });
 
-    return NextResponse.json({ success: true, orders });
+    return NextResponse.json({ success: true, orders }, { headers: { "Cache-Control": "no-store" } });
   } catch (err: any) {
     console.error("User orders fetch error:", err);
     return NextResponse.json({ success: false, error: "Failed to load orders" }, { status: 500 });
