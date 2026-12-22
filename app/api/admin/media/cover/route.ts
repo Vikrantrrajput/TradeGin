@@ -1,9 +1,9 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { MediaAssetStatus, MediaPurpose, MediaVisibility } from "@prisma/client";
+import { MediaPurpose, MediaVisibility } from "@prisma/client";
 import { requireAdmin, verifyLiveDbAdmin, verifySameOrigin } from "@/lib/api-helpers";
-import { prisma } from "@/lib/db";
-import { getMediaQuotaBytes, matchesExpectedMagicBytes } from "@/lib/storage";
+import { createDbMediaAssetWithQuota, MediaQuotaExceededError } from "@/lib/media-assets";
+import { matchesExpectedMagicBytes } from "@/lib/storage";
 
 const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -111,78 +111,43 @@ export async function POST(req: NextRequest) {
     const uuid = crypto.randomUUID();
     const fileNamePart = `${uuid}.${ext}`;
     const objectKey = `db-cover/${fileNamePart}`;
-    const publicUrl = `/api/media/covers/${fileNamePart}`;
     const safeOriginalName = (fileEntry.name || `cover.${ext}`).slice(0, 200);
+    const checksumSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
 
-    const usageAgg = await prisma.mediaAsset.aggregate({
-      where: {
-        status: { not: MediaAssetStatus.DELETED },
-        binaryData: { not: null },
-      },
-      _sum: { sizeBytes: true },
-    });
-    const usedBytes = Number(usageAgg._sum.sizeBytes || 0);
-    const quotaBytes = getMediaQuotaBytes();
-    if (usedBytes + buffer.length > quotaBytes) {
-      return NextResponse.json(
-        {
-          error: `Media storage quota exceeded (${(usedBytes / (1024 * 1024)).toFixed(1)} MB used of ${(quotaBytes / (1024 * 1024)).toFixed(0)} MB limit).`,
-          code: "MEDIA_QUOTA_EXCEEDED",
-        },
-        { status: 413, headers: { "Cache-Control": "no-store" } }
-      );
-    }
-
-    const created = await prisma.mediaAsset.create({
-      data: {
-        purpose,
-        visibility: MediaVisibility.PUBLIC,
-        status: MediaAssetStatus.READY,
-        objectKey,
-        originalName: safeOriginalName,
-        mimeType: canonicalMime,
-        sizeBytes: buffer.length,
-        binaryData: buffer,
-        uploadedByUserId: session.user.id,
-        verifiedAt: new Date(),
-      },
-      select: {
-        id: true,
-        objectKey: true,
-        originalName: true,
-        mimeType: true,
-        sizeBytes: true,
-      },
+    const stored = await createDbMediaAssetWithQuota({
+      purpose,
+      visibility: MediaVisibility.PUBLIC,
+      objectKey,
+      originalName: safeOriginalName,
+      mimeType: canonicalMime,
+      buffer,
+      checksumSha256,
+      uploadedByUserId: session.user.id,
+      enableDedup: false,
+      auditAction: "ADMIN_COVER_UPLOADED",
     });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: session.user.id,
-        action: "ADMIN_COVER_UPLOADED",
-        entityType: "MediaAsset",
-        entityId: created.id,
-        metadata: JSON.stringify({
-          purpose,
-          objectKey: created.objectKey,
-          mimeType: created.mimeType,
-          sizeBytes: created.sizeBytes,
-        }),
-      },
-    });
+    const publicUrl = `/api/media/covers/${stored.objectKey.slice("db-cover/".length)}`;
 
     return NextResponse.json(
       {
         success: true,
-        assetId: created.id,
-        objectKey: created.objectKey,
+        assetId: stored.assetId,
+        objectKey: stored.objectKey,
         publicUrl,
-        fileName: created.originalName,
-        mimeType: created.mimeType,
-        sizeBytes: created.sizeBytes,
+        fileName: stored.originalName,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
+    if (err instanceof MediaQuotaExceededError) {
+      return NextResponse.json(
+        { error: err.message, code: "MEDIA_QUOTA_EXCEEDED" },
+        { status: 413, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     console.error("Admin cover upload failed:", err);
     return NextResponse.json(
       { error: "Failed to store cover image." },
