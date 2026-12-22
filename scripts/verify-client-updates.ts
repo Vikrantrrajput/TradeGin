@@ -565,6 +565,312 @@ async function main() {
     assert.ok(pendingOrder.id);
 
     console.log("PASS Test 4: Paid PDF-based strategy CRUD, entitlement, referral, & PDF stream");
+
+    // =========================================================================
+    // TEST 5: DIRECT DB PDF UPLOAD, VALIDATION, PREVIEW, QUOTA, REPLACEMENT & RANGE STREAMING
+    // =========================================================================
+    const sampleEbookPdf = fs.readFileSync(
+      path.resolve(process.cwd(), "private-assets/pdfs/ebook.pdf")
+    );
+    const sampleStrategyPdf = fs.readFileSync(
+      path.resolve(process.cwd(), "private-assets/pdfs/strategy.pdf")
+    );
+    // Append benign comment token with unique runId to create a distinct valid replacement PDF
+    const distinctReplacementPdf = Buffer.concat([
+      sampleStrategyPdf,
+      Buffer.from(`\n% verified-replacement-${runId}\n`),
+    ]);
+
+    // 5a. Security: anon & USER rejected on /api/admin/media/pdf
+    const anonPdfUpload = new FormData();
+    anonPdfUpload.append("file", new Blob([sampleEbookPdf], { type: "application/pdf" }), "guide.pdf");
+    anonPdfUpload.append("purpose", "EBOOK_PDF");
+    const anonPdfUploadRes = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+      method: "POST",
+      headers: { Origin: BASE_URL },
+      body: anonPdfUpload,
+    });
+    assert.equal(anonPdfUploadRes.status, 401);
+
+    const userPdfUpload = new FormData();
+    userPdfUpload.append("file", new Blob([sampleEbookPdf], { type: "application/pdf" }), "guide.pdf");
+    userPdfUpload.append("purpose", "EBOOK_PDF");
+    const userPdfUploadRes = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+      method: "POST",
+      headers: { Cookie: nonBuyerCookie, Origin: BASE_URL },
+      body: userPdfUpload,
+    });
+    assert.equal(userPdfUploadRes.status, 403);
+
+    // 5b. Invalid / executable / encrypted / truncated / oversized (>3 MB) rejected (400)
+    const fakeExe = Buffer.from("MZ\x90\x00This program cannot be run in DOS mode" + "x".repeat(64));
+    const exeFd = new FormData();
+    exeFd.append("file", new Blob([fakeExe], { type: "application/pdf" }), "evil.pdf");
+    exeFd.append("purpose", "EBOOK_PDF");
+    assert.equal(
+      (
+        await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+          method: "POST",
+          headers: { Cookie: adminCookie, Origin: BASE_URL },
+          body: exeFd,
+        })
+      ).status,
+      400
+    );
+
+    const truncatedPdf = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+    const truncFd = new FormData();
+    truncFd.append("file", new Blob([truncatedPdf], { type: "application/pdf" }), "trunc.pdf");
+    truncFd.append("purpose", "EBOOK_PDF");
+    assert.equal(
+      (
+        await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+          method: "POST",
+          headers: { Cookie: adminCookie, Origin: BASE_URL },
+          body: truncFd,
+        })
+      ).status,
+      400
+    );
+
+    const encryptedPdf = Buffer.from(
+      "%PDF-1.6\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R /Encrypt 2 0 R >>\n%%EOF"
+    );
+    const encFd = new FormData();
+    encFd.append("file", new Blob([encryptedPdf], { type: "application/pdf" }), "locked.pdf");
+    encFd.append("purpose", "STRATEGY_PDF");
+    const encRes = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+      method: "POST",
+      headers: { Cookie: adminCookie, Origin: BASE_URL },
+      body: encFd,
+    });
+    assert.equal(encRes.status, 400);
+
+    const oversizedPdf = Buffer.concat([
+      Buffer.from("%PDF-1.4\n"),
+      Buffer.alloc(3 * 1024 * 1024 + 1024, 0x20),
+      Buffer.from("\n%%EOF"),
+    ]);
+    const bigPdfFd = new FormData();
+    bigPdfFd.append("file", new Blob([oversizedPdf], { type: "application/pdf" }), "huge.pdf");
+    bigPdfFd.append("purpose", "EBOOK_PDF");
+    assert.equal(
+      (
+        await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+          method: "POST",
+          headers: { Cookie: adminCookie, Origin: BASE_URL },
+          body: bigPdfFd,
+        })
+      ).status,
+      400
+    );
+
+    // 5c. Quota endpoint + valid direct upload + SHA-256 deduplication
+    const quotaGetRes = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(quotaGetRes.status, 200);
+    const quotaInfo = await quotaGetRes.json();
+    assert.equal(quotaInfo.maxPdfBytes, 3 * 1024 * 1024);
+
+    const uploadPdf = async (
+      bytes: Buffer,
+      purpose: "EBOOK_PDF" | "STRATEGY_PDF",
+      name: string
+    ) => {
+      const fd = new FormData();
+      fd.append("file", new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), name);
+      fd.append("purpose", purpose);
+      const r = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+        method: "POST",
+        headers: { Cookie: adminCookie, Origin: BASE_URL },
+        body: fd,
+      });
+      const j = await r.json();
+      assert.equal(r.status, 200, `PDF upload failed: ${j.error}`);
+      assert.ok(String(j.objectKey).startsWith("db-pdf/"));
+      assert.equal(j.publicUrl, null);
+      createdIds.assets.push(j.assetId);
+      return j as { assetId: string; objectKey: string; deduplicated?: boolean; sizeBytes: number };
+    };
+
+    const uploadedEbPdf1 = await uploadPdf(sampleEbookPdf, "EBOOK_PDF", `eb-${runId}.pdf`);
+    const uploadedEbPdfDup = await uploadPdf(sampleEbookPdf, "EBOOK_PDF", `eb-${runId}-dup.pdf`);
+    assert.equal(uploadedEbPdfDup.assetId, uploadedEbPdf1.assetId, "Identical unlinked PDF should deduplicate");
+
+    const uploadedStPdf1 = await uploadPdf(sampleStrategyPdf, "STRATEGY_PDF", `st1-${runId}.pdf`);
+    const uploadedStPdf2 = await uploadPdf(distinctReplacementPdf, "STRATEGY_PDF", `st2-${runId}.pdf`);
+
+    // 5d. ADMIN preview JSON & inline stream + private protection
+    const previewMetaRes = await fetch(
+      `${BASE_URL}/api/admin/media/preview?key=${encodeURIComponent(uploadedEbPdf1.objectKey)}`,
+      { headers: { Cookie: adminCookie } }
+    );
+    assert.equal(previewMetaRes.status, 200);
+    const previewMetaJson = await previewMetaRes.json();
+    assert.ok(previewMetaJson.previewUrl.includes("&raw=1"));
+
+    const anonPreviewRes = await fetch(`${BASE_URL}${previewMetaJson.previewUrl}`);
+    assert.equal(anonPreviewRes.status, 401);
+
+    const adminPreviewPdfRes = await fetch(`${BASE_URL}${previewMetaJson.previewUrl}`, {
+      headers: { Cookie: adminCookie, Range: "bytes=0-511" },
+    });
+    assert.equal(adminPreviewPdfRes.status, 206);
+    assert.equal(Buffer.from(await adminPreviewPdfRes.arrayBuffer()).subarray(0, 5).toString("utf8"), "%PDF-");
+
+    // 5e. Public endpoints NEVER expose db-pdf assets
+    const publicDbPdfRes = await fetch(
+      `${BASE_URL}/api/media/public?key=${encodeURIComponent(uploadedEbPdf1.objectKey)}`
+    );
+    assert.equal(publicDbPdfRes.status, 403);
+    const publicCoversPdfRes = await fetch(
+      `${BASE_URL}/api/media/covers/${encodeURIComponent(uploadedEbPdf1.objectKey.replace("db-pdf/", ""))}`
+    );
+    assert.equal(publicCoversPdfRes.status, 400);
+
+    // 5f. Create PDF-only eBook (0 chapters) & PDF-only Strategy (0 rules), replace Strategy PDF & verify retirement
+    const pdfEbookRes = await fetch(`${BASE_URL}/api/admin/ebooks`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: adminCookie,
+        Origin: BASE_URL,
+      },
+      body: JSON.stringify({
+        title: `Direct PDF eBook ${runId}`,
+        shortDescription: "Uploaded directly from device without chapters.",
+        description: "",
+        price: 399,
+        category: "Price Action",
+        pdfUrl: uploadedEbPdf1.objectKey,
+        pdfAssetId: uploadedEbPdf1.assetId,
+        fileName: `eb-${runId}.pdf`,
+        pages: 24,
+        chapters: [],
+      }),
+    });
+    const pdfEbookJson = await pdfEbookRes.json();
+    assert.ok([200, 201].includes(pdfEbookRes.status), `PDF eBook create failed: ${pdfEbookJson.error}`);
+    const pdfEbookId = pdfEbookJson.ebook.id;
+    createdIds.ebooks.push(pdfEbookId);
+
+    const pdfStratRes = await fetch(`${BASE_URL}/api/admin/strategies`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: adminCookie,
+        Origin: BASE_URL,
+      },
+      body: JSON.stringify({
+        title: `Direct PDF Strategy ${runId}`,
+        category: "Options",
+        description: "Uploaded strategy PDF playbook from device.",
+        rules: [],
+        price: 599,
+        pages: 12,
+        pdfUrl: uploadedStPdf1.objectKey,
+        pdfAssetId: uploadedStPdf1.assetId,
+        fileName: `st1-${runId}.pdf`,
+        active: true,
+      }),
+    });
+    const pdfStratJson = await pdfStratRes.json();
+    assert.equal(pdfStratRes.status, 201, `PDF Strategy create failed: ${pdfStratJson.error}`);
+    const pdfStratId = pdfStratJson.strategy.id;
+    createdIds.strategies.push(pdfStratId);
+
+    // Replace Strategy PDF stPdf1 -> stPdf2 and confirm stPdf1 is safely retired
+    const replaceStratRes = await fetch(`${BASE_URL}/api/admin/strategies/${pdfStratId}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: adminCookie,
+        Origin: BASE_URL,
+      },
+      body: JSON.stringify({
+        pdfUrl: uploadedStPdf2.objectKey,
+        pdfAssetId: uploadedStPdf2.assetId,
+        fileName: `st2-${runId}.pdf`,
+      }),
+    });
+    assert.equal(replaceStratRes.status, 200);
+    const retiredPdfAsset = await prisma.mediaAsset.findUnique({ where: { id: uploadedStPdf1.assetId } });
+    assert.equal(retiredPdfAsset?.status, "DELETED");
+    assert.equal(retiredPdfAsset?.binaryData, null);
+
+    // Public catalog check: neither /api/ebooks nor /api/strategies exposes fileKey or db-pdf
+    const [pubEbCat, pubStCat] = await Promise.all([
+      (await fetch(`${BASE_URL}/api/ebooks`)).json(),
+      (await fetch(`${BASE_URL}/api/strategies`)).json(),
+    ]);
+    assert.equal(JSON.stringify(pubEbCat).includes("db-pdf/"), false);
+    assert.equal(JSON.stringify(pubStCat).includes("db-pdf/"), false);
+
+    // 5g. Purchase both PDF-only products and verify customer DB_PDF access + 206 Range + non-buyer 403
+    for (const item of [
+      { type: ProductType.EBOOK, id: pdfEbookId, price: 399, basePath: "/api/user/ebooks" },
+      { type: ProductType.STRATEGY, id: pdfStratId, price: 599, basePath: "/api/user/strategies" },
+    ]) {
+      assert.equal((await fetch(`${BASE_URL}${item.basePath}/${item.id}/pdf/file`)).status, 401);
+      assert.equal(
+        (await fetch(`${BASE_URL}${item.basePath}/${item.id}/pdf/file`, { headers: { Cookie: nonBuyerCookie } })).status,
+        403
+      );
+
+      await prisma.purchase.create({
+        data: {
+          userId: buyerUser.id,
+          productId: item.id,
+          productType: item.type,
+          originalPrice: item.price,
+          discountAmount: 0,
+          finalPrice: item.price,
+          paymentStatus: "PAID",
+          razorpayOrderId: `order_dbpdf_${item.id}`,
+          razorpayPaymentId: `pay_dbpdf_${item.id}`,
+        },
+      });
+
+      const metaRes = await fetch(`${BASE_URL}${item.basePath}/${item.id}/pdf`, {
+        headers: { Cookie: buyerCookie },
+      });
+      assert.equal(metaRes.status, 200);
+      const metaJson = await metaRes.json();
+      assert.equal(metaJson.mode, "DB_PDF");
+
+      const rangeRes = await fetch(`${BASE_URL}${metaJson.signedUrl}`, {
+        headers: { Cookie: buyerCookie, Range: "bytes=0-1023" },
+      });
+      assert.equal(rangeRes.status, 206);
+      assert.ok(rangeRes.headers.get("content-range")?.startsWith("bytes 0-1023/"));
+      assert.ok(rangeRes.headers.get("cache-control")?.includes("no-store"));
+      assert.equal(rangeRes.headers.get("x-content-type-options"), "nosniff");
+      assert.equal(Buffer.from(await rangeRes.arrayBuffer()).subarray(0, 5).toString("utf8"), "%PDF-");
+    }
+
+    // 5h. Quota helper & GET quota usage verification
+    const { getMediaQuotaBytes, validatePdfBufferStructure } = await import("../lib/storage");
+    const prevQuotaEnv = process.env.MEDIA_QUOTA_MB;
+    try {
+      process.env.MEDIA_QUOTA_MB = "1";
+      assert.equal(getMediaQuotaBytes(), 1024 * 1024);
+    } finally {
+      if (prevQuotaEnv === undefined) delete process.env.MEDIA_QUOTA_MB;
+      else process.env.MEDIA_QUOTA_MB = prevQuotaEnv;
+    }
+    const postQuotaJson = await (
+      await fetch(`${BASE_URL}/api/admin/media/pdf`, { headers: { Cookie: adminCookie } })
+    ).json();
+    assert.ok(postQuotaJson.usedBytes >= uploadedEbPdf1.sizeBytes + uploadedStPdf2.sizeBytes);
+    assert.equal(
+      postQuotaJson.usedBytes + postQuotaJson.remainingBytes,
+      postQuotaJson.quotaBytes
+    );
+    assert.equal(validatePdfBufferStructure(sampleEbookPdf).valid, true);
+    assert.equal(validatePdfBufferStructure(encryptedPdf).valid, false);
+
+    console.log("PASS Test 5: Direct DB PDF upload, validation, quota, preview, replacement, & Range streaming");
     console.log("ALL CLIENT UPDATE VERIFICATION TESTS PASSED!");
   } finally {
     // Restore settings cleanly

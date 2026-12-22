@@ -3,7 +3,7 @@ import { MediaAssetStatus, MediaVisibility } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkProductEntitlement } from "@/lib/services";
-import { createSignedReadUrl, isPrivateStorageKey, isStorageConfigured } from "@/lib/storage";
+import { createSignedReadUrl, isDbPdfKey, isPrivateStorageKey, isStorageConfigured } from "@/lib/storage";
 import { extractBundledPdfId, isBundledPdfKey, resolveBundledPdfFile } from "@/lib/bundled-pdfs";
 
 export async function GET(
@@ -96,6 +96,36 @@ export async function GET(
           mode: "BUNDLED_PDF",
           signedUrl: `/api/user/ebooks/${encodeURIComponent(dbEbook.id)}/pdf/file`,
           fileName: dbEbook.fileName || resolved.entry.defaultFileName,
+          expiresInSeconds: 300,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (isDbPdfKey(dbEbook.fileKey)) {
+      const asset = await prisma.mediaAsset.findUnique({
+        where: { objectKey: dbEbook.fileKey },
+        select: { id: true, status: true, visibility: true, ebookId: true, originalName: true },
+      });
+
+      if (
+        !asset ||
+        asset.status !== MediaAssetStatus.READY ||
+        asset.visibility !== MediaVisibility.PRIVATE ||
+        (asset.ebookId && asset.ebookId !== dbEbook.id)
+      ) {
+        return NextResponse.json(
+          { error: "Protected PDF asset is unavailable or mismatched." },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          mode: "DB_PDF",
+          signedUrl: `/api/user/ebooks/${encodeURIComponent(dbEbook.id)}/pdf/file`,
+          fileName: dbEbook.fileName || asset.originalName || `${dbEbook.title}.pdf`,
           expiresInSeconds: 300,
         },
         { headers: { "Cache-Control": "no-store" } }

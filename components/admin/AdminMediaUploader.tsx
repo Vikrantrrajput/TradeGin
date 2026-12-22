@@ -161,6 +161,8 @@ export function AdminMediaUploader({
     purpose === "EBOOK_COVER" ||
     purpose === "STRATEGY_COVER" ||
     purpose === "COURSE_THUMBNAIL";
+  const isPdfDbSupported = purpose === "EBOOK_PDF" || purpose === "STRATEGY_PDF";
+  const supportsDirectDbUpload = isImage || isPdfDbSupported;
   const accentBtn =
     accentColor === "indigo"
       ? "bg-indigo-600 hover:bg-indigo-500 text-white"
@@ -190,26 +192,31 @@ export function AdminMediaUploader({
     setProgress(5);
 
     try {
-      // Zero-cost direct cover upload persisted in Neon PostgreSQL when R2 is not configured
-      if (isImage && !storageConfigured) {
-        const processedFile = await optimizeCoverImage(file);
-        setProgress(25);
+      // Zero-cost direct cover image or private PDF upload persisted in Neon PostgreSQL when R2 is not configured
+      if (supportsDirectDbUpload && !storageConfigured) {
+        const processedFile = isImage ? await optimizeCoverImage(file) : file;
+        setProgress(isImage ? 25 : 15);
         const formData = new FormData();
         formData.append("file", processedFile);
         formData.append("purpose", purpose);
+        if (productId) {
+          formData.append("productId", productId);
+        }
+
+        const endpoint = isImage ? "/api/admin/media/cover" : "/api/admin/media/pdf";
 
         const uploadResult = await new Promise<{
           assetId: string;
           objectKey: string;
-          publicUrl: string;
+          publicUrl: string | null;
           fileName: string;
           sizeBytes: number;
         }>((resolve, reject) => {
           const xhr = new XMLHttpRequest();
-          xhr.open("POST", "/api/admin/media/cover", true);
+          xhr.open("POST", endpoint, true);
           xhr.upload.onprogress = (evt) => {
             if (evt.lengthComputable) {
-              const pct = Math.min(92, Math.max(30, Math.round((evt.loaded / evt.total) * 90)));
+              const pct = Math.min(92, Math.max(20, Math.round((evt.loaded / evt.total) * 90)));
               setProgress(pct);
             }
           };
@@ -219,20 +226,28 @@ export function AdminMediaUploader({
               if (xhr.status >= 200 && xhr.status < 300 && data.success) {
                 resolve(data);
               } else {
-                reject(new Error(data.error || `Cover upload failed (HTTP ${xhr.status}).`));
+                reject(
+                  new Error(
+                    data.error || `${isImage ? "Cover" : "PDF"} upload failed (HTTP ${xhr.status}).`
+                  )
+                );
               }
             } catch {
-              reject(new Error(`Cover upload failed (HTTP ${xhr.status}).`));
+              reject(new Error(`${isImage ? "Cover" : "PDF"} upload failed (HTTP ${xhr.status}).`));
             }
           };
           xhr.onerror = () => {
-            reject(new Error("Network error while uploading cover image. Please retry."));
+            reject(new Error("Network error during upload. Please retry."));
           };
           xhr.send(formData);
         });
 
         setProgress(100);
-        setPreviewUrl(uploadResult.publicUrl);
+        if (isImage && uploadResult.publicUrl) {
+          setPreviewUrl(uploadResult.publicUrl);
+        } else {
+          setPreviewUrl(null);
+        }
         onUploaded({
           assetId: uploadResult.assetId,
           objectKey: uploadResult.objectKey,
@@ -394,24 +409,29 @@ export function AdminMediaUploader({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={uploading || (!isImage && storageConfigured === false)}
+          disabled={uploading || (!supportsDirectDbUpload && storageConfigured === false)}
           onClick={() => inputRef.current?.click()}
-          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${accentBtn}`}
+          className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${accentBtn}`}
         >
           {uploading ? (
             <>
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Uploading {progress}%</span>
+              <span>
+                Uploading {lastSelectedFile ? `${lastSelectedFile.name} (${formatBytes(lastSelectedFile.size)}) ` : ""}
+                {progress}%
+              </span>
             </>
           ) : (
             <>
               <UploadCloud className="w-3.5 h-3.5" />
               <span>
-                {!isImage && storageConfigured === false
+                {!supportsDirectDbUpload && storageConfigured === false
                   ? "Device Upload Unavailable (R2 Off)"
                   : hasCurrent
                     ? "Replace From Device"
-                    : "Upload From Device"}
+                    : isPdfDbSupported
+                      ? "Upload PDF from Device"
+                      : "Upload From Device"}
               </span>
             </>
           )}
@@ -451,10 +471,15 @@ export function AdminMediaUploader({
         )}
       </div>
 
-      {storageConfigured === false && isPrivate && (
+      {storageConfigured === false && !supportsDirectDbUpload && isPrivate && (
         <div className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-2 rounded-lg">
-          Direct PDF/video uploads from device are unavailable because external object storage (R2) is not configured.
-          Use Bundled PDF Assignment above or contact the developer to bundle new protected files.
+          Direct video uploads from device are unavailable because external object storage (R2) is not configured.
+        </div>
+      )}
+
+      {storageConfigured === false && isPdfDbSupported && (
+        <div className="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-2 rounded-lg">
+          Direct private PDF upload active (max {maxSizeMb} MB, persisted securely in PostgreSQL &amp; streamed with watermarking).
         </div>
       )}
 
@@ -525,18 +550,25 @@ export function AdminMediaUploader({
             />
           )}
           {(purpose === "EBOOK_PDF" || purpose === "STRATEGY_PDF") && previewUrl && (
-            <div className="text-[11px] bg-white border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-700">
-                Short-lived admin preview ready (120s expiry).
-              </span>
-              <a
-                href={previewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold"
-              >
-                Open Signed Preview
-              </a>
+            <div className="space-y-2 bg-white border border-slate-200 rounded-xl p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-semibold text-slate-700">
+                  Private ADMIN PDF Preview Ready
+                </span>
+                <a
+                  href={previewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-bold"
+                >
+                  Open PDF in New Tab
+                </a>
+              </div>
+              <iframe
+                src={previewUrl}
+                title="Admin PDF preview"
+                className="w-full h-64 rounded-lg border border-slate-200 bg-slate-50"
+              />
             </div>
           )}
         </div>

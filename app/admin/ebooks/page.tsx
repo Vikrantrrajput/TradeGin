@@ -740,19 +740,55 @@ export default function AdminEbooksPage() {
               {/* TAB 2: PDF SOURCE */}
               {activeFormTab === "pdf" && (
                 <div className="space-y-4">
-                  <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-3">
-                    <FileText className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold block mb-0.5">Bundled PDF Assignment (Active Zero-Cost Storage)</span>
-                      Select an approved server-bundled PDF from the registry below. Only verified purchasers and ADMINs can stream pages inside the watermarked viewer. Adding new bundled PDFs requires a code deployment.
+                  {/* Option 1: Direct PDF Upload From Device */}
+                  <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
+                        <FileText className="w-4 h-4 text-emerald-600" />
+                        <span>1. Upload PDF from Device</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        PRIVATE STORAGE (MAX 3 MB)
+                      </span>
                     </div>
+
+                    <AdminMediaUploader
+                      purpose="EBOOK_PDF"
+                      label="eBook PDF Document"
+                      accept="application/pdf,.pdf"
+                      maxSizeMb={3}
+                      productId={editingId}
+                      currentValue={formData.pdfUrl.startsWith("bundled:") ? "" : formData.pdfUrl}
+                      currentFileName={formData.pdfUrl.startsWith("bundled:") ? "" : formData.pdfFileName}
+                      currentSizeBytes={formData.pdfUrl.startsWith("bundled:") ? null : formData.pdfSizeBytes}
+                      helperText="Upload directly from mobile phone or computer. PDFs stay private and render inside the watermarked customer reader."
+                      accentColor="emerald"
+                      onUploaded={(meta) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          pdfUrl: meta.objectKey || "",
+                          pdfAssetId: meta.assetId || "",
+                          pdfFileName: meta.fileName || "",
+                          pdfSizeBytes: meta.sizeBytes ?? null,
+                        }))
+                      }
+                      onClear={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          pdfUrl: "",
+                          pdfAssetId: "",
+                          pdfFileName: "",
+                          pdfSizeBytes: null,
+                        }))
+                      }
+                    />
                   </div>
 
-                  {/* Primary: Bundled Server PDF Selector */}
+                  {/* Option 2: Assign Existing Registered Bundled PDF */}
                   <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
-                        Assign Registered Bundled PDF
+                        2. Assign Existing Registered Bundled PDF
                       </label>
                       {formData.pdfUrl.startsWith("bundled:") && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
@@ -832,55 +868,30 @@ export default function AdminEbooksPage() {
                     )}
 
                     <p className="text-[11px] text-slate-500">
-                      This is a bundled-file assignment control (files live in <code className="text-slate-700">private-assets/pdfs/</code>). To add or replace bundled PDFs, commit the new file in git and deploy. Max 15 MB per bundled PDF.
+                      Existing bundled PDFs in <code className="text-slate-700">private-assets/pdfs/</code> remain fully supported.
                     </p>
                   </div>
 
-                  {/* Secondary Optional Future Backend: Cloudflare R2 / External URL */}
+                  {/* Secondary Optional External URL Fallback */}
                   <details className="rounded-2xl border border-slate-200 bg-white p-3.5">
                     <summary className="cursor-pointer text-xs font-bold text-slate-700 select-none">
-                      Optional Future Storage: Cloudflare R2 Upload or External URL
+                      Optional Legacy Fallback: External PDF URL
                     </summary>
-                    <div className="mt-3">
-                      <AdminMediaUploader
-                        purpose="EBOOK_PDF"
-                        label="Cloud Storage PDF Upload (Requires R2 Keys)"
-                        accept="application/pdf"
-                        maxSizeMb={100}
-                        productId={editingId}
-                        currentValue={formData.pdfUrl.startsWith("bundled:") ? "" : formData.pdfUrl}
-                        currentFileName={formData.pdfUrl.startsWith("bundled:") ? "" : formData.pdfFileName}
-                        currentSizeBytes={formData.pdfUrl.startsWith("bundled:") ? null : formData.pdfSizeBytes}
-                        urlPlaceholder="https://.../price-action-guide.pdf"
-                        helperText="Optional future R2 private bucket workflow. Bundled PDF assignment above does not require R2."
-                        accentColor="emerald"
-                        onUploaded={(meta) =>
+                    <div className="mt-3 space-y-2">
+                      <input
+                        type="url"
+                        placeholder="https://.../price-action-guide.pdf"
+                        value={formData.pdfUrl && /^https?:\/\//i.test(formData.pdfUrl) ? formData.pdfUrl : ""}
+                        onChange={(e) =>
                           setFormData((prev) => ({
                             ...prev,
-                            pdfUrl: meta.objectKey || "",
-                            pdfAssetId: meta.assetId || "",
-                            pdfFileName: meta.fileName || "",
-                            pdfSizeBytes: meta.sizeBytes ?? null,
-                          }))
-                        }
-                        onUrlChange={(url) =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            pdfUrl: url,
+                            pdfUrl: e.target.value,
                             pdfAssetId: "",
                             pdfFileName: "",
                             pdfSizeBytes: null,
                           }))
                         }
-                        onClear={() =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            pdfUrl: "",
-                            pdfAssetId: "",
-                            pdfFileName: "",
-                            pdfSizeBytes: null,
-                          }))
-                        }
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
                     </div>
                   </details>

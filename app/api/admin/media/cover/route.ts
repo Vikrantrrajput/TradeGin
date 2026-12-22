@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { MediaAssetStatus, MediaPurpose, MediaVisibility } from "@prisma/client";
 import { requireAdmin, verifyLiveDbAdmin, verifySameOrigin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
-import { matchesExpectedMagicBytes } from "@/lib/storage";
+import { getMediaQuotaBytes, matchesExpectedMagicBytes } from "@/lib/storage";
 
 const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -113,6 +113,25 @@ export async function POST(req: NextRequest) {
     const objectKey = `db-cover/${fileNamePart}`;
     const publicUrl = `/api/media/covers/${fileNamePart}`;
     const safeOriginalName = (fileEntry.name || `cover.${ext}`).slice(0, 200);
+
+    const usageAgg = await prisma.mediaAsset.aggregate({
+      where: {
+        status: { not: MediaAssetStatus.DELETED },
+        binaryData: { not: null },
+      },
+      _sum: { sizeBytes: true },
+    });
+    const usedBytes = Number(usageAgg._sum.sizeBytes || 0);
+    const quotaBytes = getMediaQuotaBytes();
+    if (usedBytes + buffer.length > quotaBytes) {
+      return NextResponse.json(
+        {
+          error: `Media storage quota exceeded (${(usedBytes / (1024 * 1024)).toFixed(1)} MB used of ${(quotaBytes / (1024 * 1024)).toFixed(0)} MB limit).`,
+          code: "MEDIA_QUOTA_EXCEEDED",
+        },
+        { status: 413, headers: { "Cache-Control": "no-store" } }
+      );
+    }
 
     const created = await prisma.mediaAsset.create({
       data: {

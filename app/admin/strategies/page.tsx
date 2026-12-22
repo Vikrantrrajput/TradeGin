@@ -657,81 +657,126 @@ export default function AdminStrategiesPage() {
                 }
               />
 
-              {/* Primary Protected Strategy PDF Assignment */}
-              <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+              {/* Protected Strategy PDF Source: Option 1 Direct Device Upload + Option 2 Bundled PDF */}
+              <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
                     <FileText className="w-4 h-4 text-indigo-600" />
-                    <span>Assign Registered Bundled PDF</span>
+                    <span>Strategy PDF Source (Optional for Rules-Only)</span>
                   </label>
                   <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
                     PROTECTED STRATEGY PDF
                   </span>
                 </div>
 
-                <select
-                  value={formData.pdfUrl.startsWith("bundled:") ? formData.pdfUrl : ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const picked = bundledPdfs.find((b) => b.fileKey === val);
+                <AdminMediaUploader
+                  purpose="STRATEGY_PDF"
+                  label="1. Upload PDF from Device"
+                  accept="application/pdf,.pdf"
+                  maxSizeMb={3}
+                  productId={editingId}
+                  currentValue={formData.pdfUrl.startsWith("bundled:") ? "" : formData.pdfUrl}
+                  currentFileName={formData.pdfUrl.startsWith("bundled:") ? "" : formData.pdfFileName}
+                  currentSizeBytes={formData.pdfUrl.startsWith("bundled:") ? null : formData.pdfSizeBytes}
+                  helperText="Select a PDF from phone or computer (up to 3 MB). Stored privately and streamed via the watermarked reader."
+                  accentColor="indigo"
+                  onUploaded={(meta) =>
                     setFormData((prev) => ({
                       ...prev,
-                      pdfUrl: val,
+                      pdfUrl: meta.objectKey || "",
+                      pdfAssetId: meta.assetId || "",
+                      pdfFileName: meta.fileName || "",
+                      pdfSizeBytes: meta.sizeBytes ?? null,
+                    }))
+                  }
+                  onClear={() =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      pdfUrl: "",
                       pdfAssetId: "",
-                      pdfFileName: picked?.fileName || "",
-                      pdfSizeBytes: picked?.sizeBytes ?? null,
-                    }));
-                  }}
-                  className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
-                >
-                  <option value="">-- Optional: Select a registered bundled PDF --</option>
-                  {bundledPdfs.map((item) => (
-                    <option key={item.id} value={item.fileKey} disabled={!item.available}>
-                      {item.label}
-                      {item.sizeBytes ? ` (${(item.sizeBytes / 1024).toFixed(1)} KB)` : " (Missing)"}
-                    </option>
-                  ))}
-                </select>
+                      pdfFileName: "",
+                      pdfSizeBytes: null,
+                    }))
+                  }
+                />
 
-                {formData.pdfUrl.startsWith("bundled:") && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600">
-                    <span>
-                      Assigned file:{" "}
-                      <strong className="text-slate-900">
-                        {formData.pdfFileName || formData.pdfUrl.replace("bundled:", "")}
-                      </strong>
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <a
-                        href={`/api/admin/media/bundled?preview=${encodeURIComponent(formData.pdfUrl.replace("bundled:", ""))}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline"
-                      >
-                        <Eye className="w-3.5 h-3.5" /> Preview PDF
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() =>
+                <div className="pt-2 border-t border-indigo-200/70 space-y-2">
+                  <label className="block text-xs font-bold text-indigo-950 uppercase tracking-wider">
+                    2. Assign Existing Registered Bundled PDF
+                  </label>
+                  <select
+                    aria-label="Assign Existing Registered Bundled PDF"
+                    value={formData.pdfUrl.startsWith("bundled:") ? formData.pdfUrl : ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        if (formData.pdfUrl.startsWith("bundled:")) {
                           setFormData((prev) => ({
                             ...prev,
                             pdfUrl: "",
                             pdfAssetId: "",
                             pdfFileName: "",
                             pdfSizeBytes: null,
-                          }))
+                          }));
                         }
-                        className="font-bold text-rose-600 hover:underline"
-                      >
-                        Unassign
-                      </button>
-                    </div>
-                  </div>
-                )}
+                        return;
+                      }
+                      const picked = bundledPdfs.find((b) => b.fileKey === val);
+                      setFormData((prev) => ({
+                        ...prev,
+                        pdfUrl: val,
+                        pdfAssetId: "",
+                        pdfFileName: picked?.fileName || "",
+                        pdfSizeBytes: picked?.sizeBytes ?? null,
+                      }));
+                    }}
+                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                  >
+                    <option value="">-- Optional: Select a registered bundled PDF --</option>
+                    {bundledPdfs.map((item) => (
+                      <option key={item.id} value={item.fileKey} disabled={!item.available}>
+                        {item.label}
+                        {item.sizeBytes ? ` (${(item.sizeBytes / 1024).toFixed(1)} KB)` : " (Missing)"}
+                      </option>
+                    ))}
+                  </select>
 
-                <p className="text-[11px] text-slate-500">
-                  Direct PDF uploads from device require external object storage (currently unconfigured). Assign a registered bundled PDF above to serve a watermarked protected strategy PDF.
-                </p>
+                  {formData.pdfUrl.startsWith("bundled:") && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-600">
+                      <span>
+                        Assigned file:{" "}
+                        <strong className="text-slate-900">
+                          {formData.pdfFileName || formData.pdfUrl.replace("bundled:", "")}
+                        </strong>
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <a
+                          href={`/api/admin/media/bundled?preview=${encodeURIComponent(formData.pdfUrl.replace("bundled:", ""))}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-indigo-700 hover:underline"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Preview PDF
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              pdfUrl: "",
+                              pdfAssetId: "",
+                              pdfFileName: "",
+                              pdfSizeBytes: null,
+                            }))
+                          }
+                          className="font-bold text-rose-600 hover:underline"
+                        >
+                          Unassign
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div>
