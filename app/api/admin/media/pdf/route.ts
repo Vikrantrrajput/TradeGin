@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { MediaAssetStatus, MediaPurpose, MediaVisibility } from "@prisma/client";
 import { requireAdmin, verifyLiveDbAdmin, verifySameOrigin } from "@/lib/api-helpers";
 import { prisma } from "@/lib/db";
+import { createDbMediaAssetWithQuota, MediaQuotaExceededError } from "@/lib/media-assets";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   getMediaQuotaBytes,
@@ -154,129 +155,43 @@ export async function POST(req: NextRequest) {
     }
 
     const checksumSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-
-    // Reuse an identical unlinked orphan or same-product READY asset to avoid duplicate DB storage
-    const reusable = await prisma.mediaAsset.findFirst({
-      where: {
-        purpose,
-        visibility: MediaVisibility.PRIVATE,
-        status: MediaAssetStatus.READY,
-        checksumSha256,
-        binaryData: { not: null },
-        OR: [
-          {
-            ebookId: null,
-            strategyId: null,
-            courseId: null,
-            uploadedByUserId: session.user.id,
-          },
-          ...(productId
-            ? [purpose === MediaPurpose.EBOOK_PDF ? { ebookId: productId } : { strategyId: productId }]
-            : []),
-        ],
-      },
-      select: {
-        id: true,
-        objectKey: true,
-        originalName: true,
-        mimeType: true,
-        sizeBytes: true,
-      },
-    });
-
-    if (reusable) {
-      return NextResponse.json(
-        {
-          success: true,
-          deduplicated: true,
-          assetId: reusable.id,
-          objectKey: reusable.objectKey,
-          publicUrl: null,
-          fileName: reusable.originalName,
-          mimeType: reusable.mimeType,
-          sizeBytes: reusable.sizeBytes,
-        },
-        { headers: NO_STORE_HEADERS }
-      );
-    }
-
-    // Check aggregate DB media quota before storing new bytes
-    const usageAgg = await prisma.mediaAsset.aggregate({
-      where: {
-        status: { not: MediaAssetStatus.DELETED },
-        binaryData: { not: null },
-      },
-      _sum: { sizeBytes: true },
-    });
-    const usedBytes = Number(usageAgg._sum.sizeBytes || 0);
-    const quotaBytes = getMediaQuotaBytes();
-
-    if (usedBytes + buffer.length > quotaBytes) {
-      const usedMb = (usedBytes / (1024 * 1024)).toFixed(1);
-      const quotaMb = (quotaBytes / (1024 * 1024)).toFixed(0);
-      return NextResponse.json(
-        {
-          error: `Media storage quota exceeded (${usedMb} MB used of ${quotaMb} MB limit). Remove or replace unused media before uploading larger files.`,
-          code: "MEDIA_QUOTA_EXCEEDED",
-        },
-        { status: 413, headers: NO_STORE_HEADERS }
-      );
-    }
-
     const uuid = crypto.randomUUID();
     const objectKey = `db-pdf/${uuid}.pdf`;
 
-    const created = await prisma.mediaAsset.create({
-      data: {
-        purpose,
-        visibility: MediaVisibility.PRIVATE,
-        status: MediaAssetStatus.READY,
-        objectKey,
-        originalName: fileName,
-        mimeType: "application/pdf",
-        sizeBytes: buffer.length,
-        checksumSha256,
-        binaryData: buffer,
-        uploadedByUserId: session.user.id,
-        verifiedAt: new Date(),
-      },
-      select: {
-        id: true,
-        objectKey: true,
-        originalName: true,
-        mimeType: true,
-        sizeBytes: true,
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: session.user.id,
-        action: "ADMIN_PDF_UPLOADED",
-        entityType: "MediaAsset",
-        entityId: created.id,
-        metadata: JSON.stringify({
-          purpose,
-          objectKey: created.objectKey,
-          sizeBytes: created.sizeBytes,
-          checksumSha256,
-        }),
-      },
+    const stored = await createDbMediaAssetWithQuota({
+      purpose,
+      visibility: MediaVisibility.PRIVATE,
+      objectKey,
+      originalName: fileName,
+      mimeType: "application/pdf",
+      buffer,
+      checksumSha256,
+      uploadedByUserId: session.user.id,
+      productId,
+      enableDedup: true,
+      auditAction: "ADMIN_PDF_UPLOADED",
     });
 
     return NextResponse.json(
       {
         success: true,
-        assetId: created.id,
-        objectKey: created.objectKey,
+        ...(stored.deduplicated ? { deduplicated: true } : {}),
+        assetId: stored.assetId,
+        objectKey: stored.objectKey,
         publicUrl: null,
-        fileName: created.originalName,
-        mimeType: created.mimeType,
-        sizeBytes: created.sizeBytes,
+        fileName: stored.originalName,
+        mimeType: stored.mimeType,
+        sizeBytes: stored.sizeBytes,
       },
       { headers: NO_STORE_HEADERS }
     );
   } catch (err) {
+    if (err instanceof MediaQuotaExceededError) {
+      return NextResponse.json(
+        { error: err.message, code: "MEDIA_QUOTA_EXCEEDED" },
+        { status: 413, headers: NO_STORE_HEADERS }
+      );
+    }
     console.error("Admin PDF upload failed:", err);
     return NextResponse.json(
       { error: "Failed to persist uploaded PDF document." },

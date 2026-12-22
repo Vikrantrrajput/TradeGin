@@ -25,7 +25,10 @@ function parseEnvFile(relativePath: string): Record<string, string> {
   return out;
 }
 
-export async function createVerifiedBackup(target: ResetTarget, envFile: string): Promise<{
+export async function createVerifiedBackup(
+  target: ResetTarget | "integration",
+  envFile: string
+): Promise<{
   backupFile: string;
   sha256: string;
   counts: Record<string, number>;
@@ -34,7 +37,10 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
   const url = env.DIRECT_URL || env.DATABASE_URL;
   if (!url) throw new Error(`Missing DIRECT_URL / DATABASE_URL in ${envFile}`);
   const host = new URL(url).host;
-  const expected = TARGET_EXPECTED_HOSTS[target];
+  const expected =
+    target === "integration"
+      ? "ep-old-waterfall-azz1r93i"
+      : TARGET_EXPECTED_HOSTS[target];
   if (!host.includes(expected)) {
     throw new Error(`SAFETY ABORT: ${envFile} host ${host} does not match expected ${expected}`);
   }
@@ -53,6 +59,7 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
       passwordResetTokens,
       categories,
       ebooks,
+      ebookChapters,
       courses,
       courseLessons,
       lessonProgress,
@@ -70,6 +77,8 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
       webhookEvents,
       strategies,
       articles,
+      rawMediaAssets,
+      contactMessages,
     ] = await Promise.all([
       prisma.user.findMany(),
       prisma.account.findMany(),
@@ -78,6 +87,7 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
       prisma.passwordResetToken.findMany(),
       prisma.category.findMany(),
       prisma.ebook.findMany(),
+      prisma.ebookChapter.findMany(),
       prisma.course.findMany(),
       prisma.courseLesson.findMany(),
       prisma.lessonProgress.findMany(),
@@ -95,7 +105,18 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
       prisma.webhookEvent.findMany(),
       prisma.strategy.findMany(),
       prisma.article.findMany(),
+      prisma.mediaAsset.findMany(),
+      prisma.contactMessage.findMany(),
     ]);
+
+    const mediaAssets = rawMediaAssets.map(({ binaryData, ...rest }) => {
+      const buf = binaryData ? Buffer.from(binaryData) : null;
+      return {
+        ...rest,
+        binaryDataBase64: buf ? buf.toString("base64") : null,
+        binarySha256: buf ? crypto.createHash("sha256").update(buf).digest("hex") : null,
+      };
+    });
 
     const snapshot = {
       metadata: {
@@ -103,6 +124,7 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
         host,
         database: dbId[0]?.current_database || "unknown",
         exportedAt: new Date().toISOString(),
+        schemaModelsCovered: 27,
       },
       data: {
         users,
@@ -112,6 +134,7 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
         passwordResetTokens,
         categories,
         ebooks,
+        ebookChapters,
         courses,
         courseLessons,
         lessonProgress,
@@ -129,6 +152,8 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
         webhookEvents,
         strategies,
         articles,
+        mediaAssets,
+        contactMessages,
       },
     };
 
@@ -148,7 +173,12 @@ export async function createVerifiedBackup(target: ResetTarget, envFile: string)
     const readBack = fs.readFileSync(backupFile, "utf-8");
     const parsedBack = JSON.parse(readBack);
     const sha256 = crypto.createHash("sha256").update(readBack).digest("hex");
-    if (!parsedBack?.data || parsedBack.data.users?.length !== users.length) {
+    if (
+      !parsedBack?.data ||
+      parsedBack.data.users?.length !== users.length ||
+      parsedBack.data.mediaAssets?.length !== mediaAssets.length ||
+      parsedBack.data.contactMessages?.length !== contactMessages.length
+    ) {
       throw new Error("Backup verification failed after write.");
     }
 

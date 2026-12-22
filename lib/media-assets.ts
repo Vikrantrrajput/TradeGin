@@ -3,12 +3,180 @@ import { prisma } from "@/lib/db";
 import {
   deleteStorageObject,
   extractDbCoverKey,
+  getMediaQuotaBytes,
   isDbCoverKey,
   isDbPdfKey,
   isPrivateStorageKey,
   isPublicStorageKey,
   resolvePublicMediaUrl,
 } from "@/lib/storage";
+
+const SHARED_MEDIA_QUOTA_LOCK_ID = 94200107;
+
+export class MediaQuotaExceededError extends Error {
+  usedBytes: number;
+  quotaBytes: number;
+  constructor(usedBytes: number, quotaBytes: number) {
+    const usedMb = (usedBytes / (1024 * 1024)).toFixed(1);
+    const quotaMb = (quotaBytes / (1024 * 1024)).toFixed(0);
+    super(
+      `Media storage quota exceeded (${usedMb} MB used of ${quotaMb} MB limit). Remove or replace unused media before uploading more files.`
+    );
+    this.name = "MediaQuotaExceededError";
+    this.usedBytes = usedBytes;
+    this.quotaBytes = quotaBytes;
+  }
+}
+
+export async function createDbMediaAssetWithQuota(params: {
+  purpose: MediaPurpose;
+  visibility: MediaVisibility;
+  objectKey: string;
+  originalName: string;
+  mimeType: string;
+  buffer: Buffer;
+  checksumSha256: string;
+  uploadedByUserId: string;
+  productId?: string | null;
+  enableDedup?: boolean;
+  auditAction: string;
+}): Promise<{
+  deduplicated: boolean;
+  assetId: string;
+  objectKey: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+}> {
+  const {
+    purpose,
+    visibility,
+    objectKey,
+    originalName,
+    mimeType,
+    buffer,
+    checksumSha256,
+    uploadedByUserId,
+    productId,
+    enableDedup = true,
+    auditAction,
+  } = params;
+
+  const isStrategyPurpose =
+    purpose === MediaPurpose.STRATEGY_PDF || purpose === MediaPurpose.STRATEGY_COVER;
+
+  return prisma.$transaction(
+    async (tx) => {
+      // Serialize ALL binary MediaAsset writes (PDFs and covers) across concurrent requests
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SHARED_MEDIA_QUOTA_LOCK_ID})`;
+
+      if (enableDedup) {
+        const reusable = await tx.mediaAsset.findFirst({
+          where: {
+            purpose,
+            visibility,
+            status: MediaAssetStatus.READY,
+            checksumSha256,
+            binaryData: { not: null },
+            OR: [
+              {
+                ebookId: null,
+                strategyId: null,
+                courseId: null,
+                uploadedByUserId,
+              },
+              ...(productId
+                ? [isStrategyPurpose ? { strategyId: productId } : { ebookId: productId }]
+                : []),
+            ],
+          },
+          select: {
+            id: true,
+            objectKey: true,
+            originalName: true,
+            mimeType: true,
+            sizeBytes: true,
+          },
+        });
+
+        if (reusable) {
+          return {
+            deduplicated: true,
+            assetId: reusable.id,
+            objectKey: reusable.objectKey,
+            originalName: reusable.originalName,
+            mimeType: reusable.mimeType,
+            sizeBytes: reusable.sizeBytes,
+          };
+        }
+      }
+
+      const usageAgg = await tx.mediaAsset.aggregate({
+        where: {
+          status: { not: MediaAssetStatus.DELETED },
+          binaryData: { not: null },
+        },
+        _sum: { sizeBytes: true },
+      });
+
+      const usedBytes = Number(usageAgg._sum.sizeBytes || 0);
+      const quotaBytes = getMediaQuotaBytes();
+
+      if (usedBytes + buffer.length > quotaBytes) {
+        throw new MediaQuotaExceededError(usedBytes, quotaBytes);
+      }
+
+      const created = await tx.mediaAsset.create({
+        data: {
+          purpose,
+          visibility,
+          status: MediaAssetStatus.READY,
+          objectKey,
+          originalName,
+          mimeType,
+          sizeBytes: buffer.length,
+          checksumSha256,
+          binaryData: buffer,
+          uploadedByUserId,
+          verifiedAt: new Date(),
+        },
+        select: {
+          id: true,
+          objectKey: true,
+          originalName: true,
+          mimeType: true,
+          sizeBytes: true,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: uploadedByUserId,
+          action: auditAction,
+          entityType: "MediaAsset",
+          entityId: created.id,
+          metadata: JSON.stringify({
+            purpose,
+            objectKey: created.objectKey,
+            mimeType: created.mimeType,
+            sizeBytes: created.sizeBytes,
+            checksumSha256,
+          }),
+        },
+      });
+
+      return {
+        deduplicated: false,
+        assetId: created.id,
+        objectKey: created.objectKey,
+        originalName: created.originalName,
+        mimeType: created.mimeType,
+        sizeBytes: created.sizeBytes,
+      };
+    },
+    { maxWait: 10000, timeout: 25000 }
+  );
+}
 import {
   extractBundledPdfId,
   isBundledPdfKey,

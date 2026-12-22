@@ -153,6 +153,113 @@ async function main() {
     createdIds.users.push(nonBuyerUser.id);
 
     const adminCookie = await makeSessionCookie({ ...adminUser, role: "ADMIN" });
+
+    // Dedicated Concurrent Quota Boundary Mode (launched against quota-capped test server)
+    if (process.env.VERIFY_MODE === "QUOTA_BOUNDARY") {
+      const sampleEbookPdf = fs.readFileSync(
+        path.resolve(process.cwd(), "private-assets/pdfs/ebook.pdf")
+      );
+      const sampleStrategyPdf = fs.readFileSync(
+        path.resolve(process.cwd(), "private-assets/pdfs/strategy.pdf")
+      );
+      const basePng = Buffer.from(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
+        "hex"
+      );
+      const makeSizedPng = (targetBytes: number, marker: string) =>
+        Buffer.concat([basePng, Buffer.alloc(Math.max(0, targetBytes - basePng.length - marker.length), 0x41), Buffer.from(marker)]);
+      const makeSizedPdf = (src: Buffer, suffix: string) =>
+        Buffer.concat([src, Buffer.from(`\n% ${suffix}\n`)]);
+
+      const postPdf = async (bytes: Buffer, name: string) => {
+        const fd = new FormData();
+        fd.append("file", new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), name);
+        fd.append("purpose", "EBOOK_PDF");
+        const res = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+          method: "POST",
+          headers: { Cookie: adminCookie, Origin: BASE_URL },
+          body: fd,
+        });
+        const json = await res.json();
+        if (json?.assetId) createdIds.assets.push(json.assetId);
+        return { status: res.status, json };
+      };
+
+      const postCover = async (bytes: Buffer, name: string) => {
+        const fd = new FormData();
+        fd.append("file", new Blob([new Uint8Array(bytes)], { type: "image/png" }), name);
+        fd.append("purpose", "STRATEGY_COVER");
+        const res = await fetch(`${BASE_URL}/api/admin/media/cover`, {
+          method: "POST",
+          headers: { Cookie: adminCookie, Origin: BASE_URL },
+          body: fd,
+        });
+        const json = await res.json();
+        if (json?.assetId) createdIds.assets.push(json.assetId);
+        return { status: res.status, json };
+      };
+
+      const getQuotaState = async () =>
+        (await fetch(`${BASE_URL}/api/admin/media/pdf`, { headers: { Cookie: adminCookie } })).json();
+
+      const q0 = await getQuotaState();
+      const headroom = q0.remainingBytes as number;
+      assert.ok(headroom > 140 * 1024 && headroom < 180 * 1024, `Expected 140-180KB headroom, got ${headroom}`);
+
+      // Scenario A: Concurrent PDF uploads near quota boundary (strategy ~41KB + ebook ~132KB > headroom, so 1 fits and 2nd overflows)
+      // Wait: if headroom is ~155KB, ebook (132KB) + strategy (41KB) = 173KB > 155KB -> strictly 1 succeeds, 1 returns 413!
+      const pdfA = makeSizedPdf(sampleEbookPdf, `qb-pdf-a-${runId}`);
+      const pdfB = makeSizedPdf(sampleEbookPdf, `qb-pdf-b-${runId}`);
+      assert.ok(pdfA.length > headroom * 0.5 && pdfA.length < headroom);
+      const pdfRace = await Promise.all([
+        postPdf(pdfA, `race-pdf-a-${runId}.pdf`),
+        postPdf(pdfB, `race-pdf-b-${runId}.pdf`),
+      ]);
+      assert.equal(pdfRace.filter((r) => r.status === 200).length, 1, "Exactly 1 concurrent PDF upload must win near boundary");
+      assert.equal(pdfRace.filter((r) => r.status === 413).length, 1, "Second concurrent PDF upload must fail cleanly with 413");
+      const qAfterPdf = await getQuotaState();
+      assert.ok(qAfterPdf.usedBytes <= qAfterPdf.quotaBytes, "Stored binary size must never exceed quota after PDF race");
+      await prisma.mediaAsset.deleteMany({ where: { id: { in: createdIds.assets.splice(0) } } });
+
+      // Scenario B: Concurrent cover image uploads near quota boundary (~90KB each, total ~180KB > headroom)
+      const covA = makeSizedPng(90 * 1024, `covA-${runId}`);
+      const covB = makeSizedPng(90 * 1024, `covB-${runId}`);
+      const coverRace = await Promise.all([
+        postCover(covA, `race-cov-a-${runId}.png`),
+        postCover(covB, `race-cov-b-${runId}.png`),
+      ]);
+      assert.equal(coverRace.filter((r) => r.status === 200).length, 1, "Exactly 1 concurrent cover upload must win near boundary");
+      assert.equal(coverRace.filter((r) => r.status === 413).length, 1, "Second concurrent cover upload must fail cleanly with 413");
+      const qAfterCover = await getQuotaState();
+      assert.ok(qAfterCover.usedBytes <= qAfterCover.quotaBytes, "Stored binary size must never exceed quota after cover race");
+      await prisma.mediaAsset.deleteMany({ where: { id: { in: createdIds.assets.splice(0) } } });
+
+      // Scenario C: Concurrent mixed PDF (~132KB) + cover (~90KB) sharing pg_advisory_xact_lock
+      const mixPdf = makeSizedPdf(sampleEbookPdf, `qb-mix-${runId}`);
+      const mixCov = makeSizedPng(90 * 1024, `mixCov-${runId}`);
+      const mixRace = await Promise.all([
+        postPdf(mixPdf, `race-mix-pdf-${runId}.pdf`),
+        postCover(mixCov, `race-mix-cov-${runId}.png`),
+      ]);
+      assert.equal(mixRace.filter((r) => r.status === 200).length, 1, "Exactly 1 mixed PDF/cover upload must succeed near boundary");
+      assert.equal(mixRace.filter((r) => r.status === 413).length, 1, "Second mixed upload must fail cleanly with 413");
+      const qAfterMix = await getQuotaState();
+      assert.ok(qAfterMix.usedBytes <= qAfterMix.quotaBytes, "Stored binary size must never exceed quota after mixed race");
+      const orphanPendingCount = await prisma.mediaAsset.count({
+        where: { status: "PENDING", uploadedByUserId: adminUser.id },
+      });
+      assert.equal(orphanPendingCount, 0, "Rejected uploads must roll back without leaving PENDING orphan rows");
+      await prisma.mediaAsset.deleteMany({ where: { id: { in: createdIds.assets.splice(0) } } });
+
+      // Also confirm a small valid PDF (~41KB) succeeds cleanly when sufficient capacity exists
+      const okSmall = await postPdf(makeSizedPdf(sampleStrategyPdf, `qb-ok-${runId}`), `ok-${runId}.pdf`);
+      assert.equal(okSmall.status, 200);
+      await prisma.mediaAsset.deleteMany({ where: { id: { in: createdIds.assets.splice(0) } } });
+
+      console.log("PASS QUOTA_BOUNDARY: Concurrent PDF, Cover, Mixed, Rollback, & Quota Checks Passed!");
+      return;
+    }
+
     const buyerCookie = await makeSessionCookie({ ...buyerUser, role: "USER" });
     const referrerCookie = await makeSessionCookie({ ...referrerUser, role: "USER" });
     const nonBuyerCookie = await makeSessionCookie({ ...nonBuyerUser, role: "USER" });
@@ -229,7 +336,7 @@ async function main() {
     });
     const buyerLibCourseJson = await buyerLibCourseRes.json();
     assert.ok(
-      buyerLibCourseJson.courses.some((c: any) => c.id === legacyCourse.id),
+      buyerLibCourseJson.courses.some((c: { id: string }) => c.id === legacyCourse.id),
       "Existing legitimate course purchaser must keep library access"
     );
     console.log("PASS Test 1: Courses hidden/blocked & legacy purchaser access preserved");
@@ -489,7 +596,7 @@ async function main() {
     // Public catalog check: strategies response has coverImage, price, hasPdf, NOT fileKey
     const pubStratRes = await fetch(`${BASE_URL}/api/strategies`);
     const pubStratJson = await pubStratRes.json();
-    const listed = pubStratJson.strategies.find((s: any) => s.id === paidStrategy.id);
+    const listed = pubStratJson.strategies.find((s: { id: string }) => s.id === paidStrategy.id);
     assert.ok(listed, "Created strategy must appear in public /api/strategies");
     assert.equal(listed.price, 499);
     assert.equal(listed.hasPdf, true);
@@ -533,7 +640,7 @@ async function main() {
       headers: { Cookie: buyerCookie },
     });
     const buyerLibJson = await buyerLibRes.json();
-    assert.ok(buyerLibJson.strategies.some((s: any) => s.id === paidStrategy.id));
+    assert.ok(buyerLibJson.strategies.some((s: { id: string }) => s.id === paidStrategy.id));
 
     const buyerMetaRes = await fetch(`${BASE_URL}/api/user/strategies/${paidStrategy.id}/pdf`, {
       headers: { Cookie: buyerCookie },
@@ -871,6 +978,72 @@ async function main() {
     assert.equal(validatePdfBufferStructure(encryptedPdf).valid, false);
 
     console.log("PASS Test 5: Direct DB PDF upload, validation, quota, preview, replacement, & Range streaming");
+
+    // =========================================================================
+    // TEST 6: CONCURRENT DUPLICATE PDF DEDUPLICATION & 27-MODEL BACKUP/RESTORE INTEGRITY
+    // =========================================================================
+    // 6a. 3 simultaneous uploads of identical unique PDF -> strictly 1 stored row via advisory lock
+    const dupUniquePdf = Buffer.concat([
+      sampleStrategyPdf,
+      Buffer.from(`\n% concurrent-dup-${runId}\n`),
+    ]);
+    const dupRaceResults = await Promise.all(
+      [1, 2, 3].map(async (idx) => {
+        const fd = new FormData();
+        fd.append("file", new Blob([new Uint8Array(dupUniquePdf)], { type: "application/pdf" }), `dup-${idx}.pdf`);
+        fd.append("purpose", "EBOOK_PDF");
+        const r = await fetch(`${BASE_URL}/api/admin/media/pdf`, {
+          method: "POST",
+          headers: { Cookie: adminCookie, Origin: BASE_URL },
+          body: fd,
+        });
+        return { status: r.status, json: await r.json() };
+      })
+    );
+    for (const resItem of dupRaceResults) {
+      assert.equal(resItem.status, 200);
+      if (resItem.json?.assetId) createdIds.assets.push(resItem.json.assetId);
+    }
+    const uniqueDupAssetIds = new Set(dupRaceResults.map((r) => r.json.assetId));
+    assert.equal(uniqueDupAssetIds.size, 1, "Concurrent identical uploads must deduplicate into 1 stored MediaAsset");
+
+    // 6b. Complete 27-model backup & restore check (ContactMessage + binary MediaAsset.binaryData)
+    const testContact = await prisma.contactMessage.create({
+      data: {
+        userId: buyerUser.id,
+        name: "Backup Verify Trader",
+        email: buyerEmail,
+        subject: `Backup Restore Subject ${runId}`,
+        message: `Backup verify message content ${runId}`,
+      },
+    });
+    const { createVerifiedBackup } = await import("./backup-database-snapshot");
+    const { verifySnapshotRestoreFile } = await import("./verify-backup-restore");
+    let tempBackupPath: string | null = null;
+    try {
+      const backupOut = await createVerifiedBackup("integration", ".env.integration.local");
+      tempBackupPath = backupOut.backupFile;
+      assert.ok(backupOut.counts.contactMessages >= 1, "Backup must capture ContactMessage");
+      assert.ok(backupOut.counts.mediaAssets >= 1, "Backup must capture MediaAsset");
+      assert.ok("ebookChapters" in backupOut.counts, "Backup must capture EbookChapter");
+
+      const restoreSummary = (await verifySnapshotRestoreFile(backupOut.backupFile)) as {
+        restoreVerified?: boolean;
+        binaryChecksumsVerified?: number;
+        restoredCounts?: { contactMessages?: number; mediaAssets?: number };
+      };
+      assert.equal(restoreSummary.restoreVerified, true);
+      assert.ok((restoreSummary.binaryChecksumsVerified || 0) >= 1, "Binary MediaAsset SHA-256 checksums must verify byte-for-byte after restore");
+      assert.equal(restoreSummary.restoredCounts?.contactMessages, backupOut.counts.contactMessages);
+      assert.equal(restoreSummary.restoredCounts?.mediaAssets, backupOut.counts.mediaAssets);
+    } finally {
+      await prisma.contactMessage.deleteMany({ where: { id: testContact.id } });
+      if (tempBackupPath && fs.existsSync(tempBackupPath)) {
+        fs.unlinkSync(tempBackupPath);
+      }
+    }
+
+    console.log("PASS Test 6: Concurrent duplicate dedup & 27-model ContactMessage/binary MediaAsset backup-restore integrity");
     console.log("ALL CLIENT UPDATE VERIFICATION TESTS PASSED!");
   } finally {
     // Restore settings cleanly
