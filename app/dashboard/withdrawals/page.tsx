@@ -8,6 +8,7 @@ import {
   Clock,
   ShieldCheck,
   Send,
+  Info,
 } from "lucide-react";
 
 interface WithdrawalRecord {
@@ -403,6 +404,13 @@ export default function WithdrawalsPage() {
                   <span>Withdrawals Coming Soon</span>
                 </button>
               )}
+
+              <div className="flex items-start gap-2 rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-2.5 text-xs text-slate-600 leading-relaxed">
+                <Info className="w-4 h-4 shrink-0 text-slate-400 mt-0.5" aria-hidden="true" />
+                <span>
+                  Please allow 2–3 days for our team to process your withdrawal and transfer the amount to your registered UPI ID.
+                </span>
+              </div>
             </form>
           </div>
 

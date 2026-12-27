@@ -486,11 +486,12 @@ async function run() {
         adminOvSrc.includes("/admin/withdrawals")
     );
     assert(
-      "Customer /dashboard/withdrawals displays Total Paid, Remaining to Be Paid, Withdrawal in Progress & settlement time",
+      "Customer /dashboard/withdrawals displays Total Paid, Remaining to Be Paid, Withdrawal in Progress, settlement time & 2–3 days notice",
       custPageSrc.includes("Total Paid:") &&
         custPageSrc.includes("Remaining to Be Paid:") &&
         custPageSrc.includes("Withdrawal in Progress:") &&
         custPageSrc.includes("Settled:") &&
+        custPageSrc.includes("Please allow 2–3 days for our team to process your withdrawal and transfer the amount to your registered UPI ID.") &&
         custPageSrc.includes("Developed by vikizcode💚") === false // Footer lives in layout/footer, preserved untouched
     );
     assert(
