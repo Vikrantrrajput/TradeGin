@@ -12,6 +12,7 @@ import { withdrawalSchema } from "@/lib/validations";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { LedgerType, WithdrawalStatus } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
+import { calculateCustomerWithdrawalSummary } from "@/lib/withdrawal-summary";
 
 export async function GET() {
   try {
@@ -68,16 +69,25 @@ export async function GET() {
         completedAt: w.completedAt,
       }));
 
+      const summary = calculateCustomerWithdrawalSummary({
+        rawLedgerBalance: rawBalance,
+        pendingTotal,
+        completedTotal,
+      });
+
       return NextResponse.json(
         {
           success: true,
-          balance: Math.max(0, rawBalance),
+          balance: summary.availableBalance,
           earnedTotal,
-          deficit: rawBalance < 0 ? Math.abs(rawBalance) : 0,
+          deficit: summary.deficit,
           minWithdrawal,
           withdrawalsEnabled,
-          pendingTotal,
-          completedTotal,
+          pendingTotal: summary.withdrawalInProgress,
+          withdrawalInProgress: summary.withdrawalInProgress,
+          completedTotal: summary.totalPaid,
+          totalPaid: summary.totalPaid,
+          remainingToBePaid: summary.remainingToBePaid,
           withdrawals: sanitizedWithdrawals,
         },
         { headers: { "Cache-Control": "no-store" } }
@@ -92,11 +102,15 @@ export async function GET() {
       return NextResponse.json({
         success: true,
         balance: 0,
+        earnedTotal: 0,
         deficit: 0,
         minWithdrawal: 500,
         withdrawalsEnabled: false,
         pendingTotal: 0,
+        withdrawalInProgress: 0,
         completedTotal: 0,
+        totalPaid: 0,
+        remainingToBePaid: 0,
         withdrawals: [],
       });
     }

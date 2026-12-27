@@ -15,6 +15,12 @@ import {
 import { prisma } from "@/lib/db";
 import { getDevPurchases, getDevCourses, getDevEbooks } from "@/lib/dev-store";
 import { isCoursesModuleEnabled } from "@/lib/features";
+import {
+  formatCurrencyInr,
+  getAdminWithdrawalSummaryFromDb,
+  summarizeAdminWithdrawalBuckets,
+  type AdminWithdrawalSummary,
+} from "@/lib/withdrawal-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +38,7 @@ export default async function AdminOverviewPage() {
   let registeredTraders = 0;
   let referralRewardsPaid = 0;
   let pendingWithdrawalsCount = 0;
+  let withdrawalSummary: AdminWithdrawalSummary = summarizeAdminWithdrawalBuckets([]);
   let recentOrders: Array<{
     id: string;
     customer: string;
@@ -47,7 +54,7 @@ export default async function AdminOverviewPage() {
   let strategiesCount = 0;
 
   try {
-    const [salesAgg, userCount, rewardsAgg, reversalsAgg, pendingCount, orders, ebCount, csCount, stCount] = await Promise.all([
+    const [salesAgg, userCount, rewardsAgg, reversalsAgg, pendingCount, orders, ebCount, csCount, stCount, wdSummary] = await Promise.all([
       prisma.purchase.aggregate({
         where: { paymentStatus: "PAID" },
         _sum: { finalPrice: true },
@@ -70,6 +77,7 @@ export default async function AdminOverviewPage() {
       prisma.ebook.count({ where: { active: true } }),
       prisma.course.count({ where: { active: true } }),
       prisma.strategy.count({ where: { active: true } }),
+      getAdminWithdrawalSummaryFromDb(),
     ]);
 
     totalSales = Number(salesAgg._sum.finalPrice || 0);
@@ -79,6 +87,7 @@ export default async function AdminOverviewPage() {
       Number(rewardsAgg._sum.amount || 0) - Math.abs(Number(reversalsAgg._sum.amount || 0))
     );
     pendingWithdrawalsCount = pendingCount;
+    withdrawalSummary = wdSummary;
     ebooksCount = ebCount;
     coursesCount = csCount;
     strategiesCount = stCount;
@@ -148,7 +157,10 @@ export default async function AdminOverviewPage() {
     {
       label: "Pending Withdrawals",
       value: `${pendingWithdrawalsCount} Requests`,
-      caption: pendingWithdrawalsCount > 0 ? "Awaiting admin payout" : "All payouts settled",
+      caption:
+        pendingWithdrawalsCount > 0
+          ? `${formatCurrencyInr(withdrawalSummary.pendingAmount)} awaiting approval`
+          : "All payouts settled",
       icon: ArrowDownToLine,
       color: pendingWithdrawalsCount > 0 ? "text-rose-600 bg-rose-50" : "text-slate-600 bg-slate-50",
     },
@@ -224,6 +236,53 @@ export default async function AdminOverviewPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* Withdrawal Payout Summary */}
+      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider">
+              Withdrawal Payout Summary
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tracks settled customer UPI payouts and unresolved requests where funds remain reserved (excluding unrequested wallet balances).
+            </p>
+          </div>
+          <Link
+            href="/admin/withdrawals"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 hover:text-indigo-500 shrink-0"
+          >
+            <span>Open Withdrawal Queue</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+              Total Paid
+            </div>
+            <div className="text-2xl font-black text-emerald-700 mt-1">
+              {formatCurrencyInr(withdrawalSummary.totalPaid)}
+            </div>
+            <div className="text-[11px] text-emerald-800/80 mt-0.5 font-medium">
+              {withdrawalSummary.completedCount} settled PAID withdrawal{withdrawalSummary.completedCount === 1 ? "" : "s"}
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              Remaining to Be Paid
+            </div>
+            <div className="text-2xl font-black text-amber-700 mt-1">
+              {formatCurrencyInr(withdrawalSummary.remainingToBePaid)}
+            </div>
+            <div className="text-[11px] text-amber-900/80 mt-0.5 font-medium">
+              {withdrawalSummary.outstandingCount} active request{withdrawalSummary.outstandingCount === 1 ? "" : "s"} (Pending, Approved, Initiated / Exception Hold)
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Quick Launch & Inventory Status */}

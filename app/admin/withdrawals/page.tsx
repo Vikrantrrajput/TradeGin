@@ -13,6 +13,10 @@ import {
   History,
   AlertTriangle,
 } from "lucide-react";
+import {
+  formatCurrencyInr,
+  type AdminWithdrawalSummary,
+} from "@/lib/withdrawal-summary";
 
 interface AuditEntry {
   id: string;
@@ -36,6 +40,7 @@ interface WithdrawalItem {
   completedAt?: string;
   status: "PENDING" | "APPROVED" | "PROCESSING" | "COMPLETED" | "REJECTED";
   reference?: string;
+  settledBy?: string;
   eligibility?: {
     currentBalance: number;
     totalCredited: number;
@@ -47,6 +52,7 @@ interface WithdrawalItem {
 
 export default function AdminWithdrawalsPage() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalItem[]>([]);
+  const [summary, setSummary] = useState<AdminWithdrawalSummary | null>(null);
   const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(false);
   const [activeAdminCount, setActiveAdminCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,7 +78,12 @@ export default function AdminWithdrawalsPage() {
     if (!res.ok) {
       throw new Error(data.error || "Failed to load withdrawals");
     }
-    return data as { withdrawals?: WithdrawalItem[]; withdrawalsEnabled?: boolean; activeAdminCount?: number };
+    return data as {
+      withdrawals?: WithdrawalItem[];
+      summary?: AdminWithdrawalSummary;
+      withdrawalsEnabled?: boolean;
+      activeAdminCount?: number;
+    };
   }, []);
 
   const loadWithdrawals = async () => {
@@ -81,6 +92,7 @@ export default function AdminWithdrawalsPage() {
       setBannerError("");
       const data = await fetchAdminWithdrawals();
       setWithdrawals(data.withdrawals || []);
+      if (data.summary) setSummary(data.summary);
       setWithdrawalsEnabled(data.withdrawalsEnabled === true);
       if (typeof data.activeAdminCount === "number") {
         setActiveAdminCount(data.activeAdminCount);
@@ -99,6 +111,7 @@ export default function AdminWithdrawalsPage() {
       .then((data) => {
         if (!active) return;
         setWithdrawals(data.withdrawals || []);
+        if (data.summary) setSummary(data.summary);
         setWithdrawalsEnabled(data.withdrawalsEnabled === true);
         if (typeof data.activeAdminCount === "number") {
           setActiveAdminCount(data.activeAdminCount);
@@ -168,9 +181,26 @@ export default function AdminWithdrawalsPage() {
 
   const filtered = withdrawals.filter((w) => (filter === "ALL" ? true : w.status === filter));
 
-  const pendingCount = withdrawals.filter((w) => w.status === "PENDING").length;
-  const approvedCount = withdrawals.filter((w) => w.status === "APPROVED").length;
-  const completedCount = withdrawals.filter((w) => w.status === "COMPLETED").length;
+  const pendingCount = summary?.pendingCount ?? withdrawals.filter((w) => w.status === "PENDING").length;
+  const approvedCount = summary?.approvedCount ?? withdrawals.filter((w) => w.status === "APPROVED").length;
+  const completedCount = summary?.completedCount ?? withdrawals.filter((w) => w.status === "COMPLETED").length;
+
+  const sumStatus = (status: WithdrawalItem["status"]) =>
+    Math.round(
+      withdrawals
+        .filter((w) => w.status === status)
+        .reduce((acc, w) => acc + Math.round(Number(w.amount || 0) * 100), 0)
+    ) / 100;
+
+  const pendingAmount = summary?.pendingAmount ?? sumStatus("PENDING");
+  const approvedAmount = summary?.approvedAmount ?? sumStatus("APPROVED");
+  const processingAmount = summary?.processingAmount ?? sumStatus("PROCESSING");
+  const processingCount = summary?.processingCount ?? withdrawals.filter((w) => w.status === "PROCESSING").length;
+  const totalPaid = summary?.totalPaid ?? sumStatus("COMPLETED");
+  const remainingToBePaid =
+    summary?.remainingToBePaid ??
+    Math.round((pendingAmount + approvedAmount + processingAmount) * 100) / 100;
+  const outstandingCount = summary?.outstandingCount ?? pendingCount + approvedCount + processingCount;
 
   return (
     <div className="space-y-6">
@@ -208,16 +238,63 @@ export default function AdminWithdrawalsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
           <div className="text-[11px] font-bold uppercase text-slate-400">Awaiting Approval</div>
-          <div className="text-2xl font-black text-amber-600 mt-1">{pendingCount}</div>
+          <div className="text-xl font-black text-amber-600 mt-1">
+            {pendingCount} {pendingCount === 1 ? "request" : "requests"}
+          </div>
+          <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+            {formatCurrencyInr(pendingAmount)}
+          </div>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
           <div className="text-[11px] font-bold uppercase text-slate-400">Approved (Ready to Pay)</div>
-          <div className="text-2xl font-black text-indigo-600 mt-1">{approvedCount}</div>
+          <div className="text-xl font-black text-indigo-600 mt-1">
+            {approvedCount} {approvedCount === 1 ? "request" : "requests"}
+          </div>
+          <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+            {formatCurrencyInr(approvedAmount)}
+          </div>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm">
           <div className="text-[11px] font-bold uppercase text-slate-400">Settled &amp; Paid Out</div>
-          <div className="text-2xl font-black text-emerald-600 mt-1">{completedCount}</div>
+          <div className="text-xl font-black text-emerald-600 mt-1">
+            {completedCount} {completedCount === 1 ? "request" : "requests"}
+          </div>
+          <div className="text-lg font-extrabold text-slate-900 mt-0.5">
+            {formatCurrencyInr(totalPaid)}
+          </div>
         </div>
+      </div>
+
+      {/* Payout Reconciliation Summary */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+              Total Paid
+            </div>
+            <div className="text-2xl font-black text-emerald-700 mt-1">
+              {formatCurrencyInr(totalPaid)}
+            </div>
+            <div className="text-[11px] text-emerald-800/80 mt-0.5 font-medium">
+              {completedCount} settled PAID withdrawal{completedCount === 1 ? "" : "s"}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              Remaining to Be Paid
+            </div>
+            <div className="text-2xl font-black text-amber-700 mt-1">
+              {formatCurrencyInr(remainingToBePaid)}
+            </div>
+            <div className="text-[11px] text-amber-900/80 mt-0.5 font-medium">
+              {outstandingCount} unresolved request{outstandingCount === 1 ? "" : "s"} (Pending, Approved, Initiated / Exception Hold)
+            </div>
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          Totals summarize all withdrawal requests across statuses where funds are reserved or paid out. Rejected/released requests are excluded from Remaining to Be Paid, and unrequested customer wallet balances are excluded from the withdrawal queue.
+        </p>
       </div>
 
       {/* Filter Tabs */}
@@ -457,9 +534,16 @@ export default function AdminWithdrawalsPage() {
                             </button>
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400 font-semibold">
-                            {w.completedAt ? `Paid: ${w.completedAt}` : w.processedAt || "Finalized"}
-                          </span>
+                          <div className="text-[11px] text-slate-500 font-semibold space-y-0.5">
+                            <div>
+                              {w.completedAt ? `Paid: ${w.completedAt}` : w.processedAt || "Finalized"}
+                            </div>
+                            {w.status === "COMPLETED" && w.settledBy && (
+                              <div className="text-[10px] text-slate-400 font-normal">
+                                By: {w.settledBy}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>

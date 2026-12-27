@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getReferralSettings, getUserAvailableBalance } from "@/lib/services";
+import {
+  calculateCustomerWithdrawalSummary,
+  summarizeAdminWithdrawalBuckets,
+} from "@/lib/withdrawal-summary";
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,7 +17,7 @@ export async function GET(req: NextRequest) {
     const userId = session.user.id;
 
     try {
-      const [currentUser, referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg, refSettings] = await Promise.all([
+      const [currentUser, referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg, refSettings, withdrawalGroups] = await Promise.all([
         prisma.user.findUnique({
           where: { id: userId },
           select: { referralCode: true },
@@ -51,13 +55,31 @@ export async function GET(req: NextRequest) {
           _sum: { amount: true },
         }),
         getReferralSettings(),
+        prisma.withdrawal.groupBy({
+          by: ["status"],
+          where: { userId },
+          _count: { _all: true },
+          _sum: { amount: true },
+        }),
       ]);
 
       const grossEarned = Number(creditAgg._sum.amount ?? 0);
       const reversedTotal = Math.abs(Number(reversalAgg._sum.amount ?? 0));
       const totalEarned = Math.max(0, Number((grossEarned - reversedTotal).toFixed(2)));
-      const availableBalance = Math.max(0, Number(rawAvailableBalance.toFixed(2)));
-      const deficit = rawAvailableBalance < 0 ? Number(Math.abs(rawAvailableBalance).toFixed(2)) : 0;
+      const withdrawalBuckets = summarizeAdminWithdrawalBuckets(
+        withdrawalGroups.map((g) => ({
+          status: g.status,
+          count: g._count._all,
+          amount: g._sum.amount ?? 0,
+        }))
+      );
+      const withdrawalSummary = calculateCustomerWithdrawalSummary({
+        rawLedgerBalance: rawAvailableBalance,
+        pendingTotal: withdrawalBuckets.remainingToBePaid,
+        completedTotal: withdrawalBuckets.totalPaid,
+      });
+      const availableBalance = withdrawalSummary.availableBalance;
+      const deficit = withdrawalSummary.deficit;
       const converted = referrals.filter((r) => r.status === "REWARDED").length;
       const pending = referrals.filter((r) => r.status === "PENDING").length;
 
@@ -108,6 +130,10 @@ export async function GET(req: NextRequest) {
           totalEarned,
           availableBalance,
           deficit,
+          totalPaid: withdrawalSummary.totalPaid,
+          pendingWithdrawalTotal: withdrawalSummary.withdrawalInProgress,
+          withdrawalInProgress: withdrawalSummary.withdrawalInProgress,
+          remainingToBePaid: withdrawalSummary.remainingToBePaid,
           minWithdrawal: refSettings.minWithdrawal,
           commissionPercent: refSettings.commissionPercent,
           converted,

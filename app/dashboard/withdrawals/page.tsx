@@ -17,6 +17,16 @@ interface WithdrawalRecord {
   upiId: string;
   status: string;
   reference?: string;
+  completedAt?: string;
+}
+
+function formatInr(value: number): string {
+  const safe = Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
+  const hasFraction = Math.abs(safe % 1) > 0.001;
+  return `₹${safe.toLocaleString("en-IN", {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 export default function WithdrawalsPage() {
@@ -25,6 +35,7 @@ export default function WithdrawalsPage() {
   const [deficit, setDeficit] = useState(0);
   const [pendingTotal, setPendingTotal] = useState(0);
   const [completedTotal, setCompletedTotal] = useState(0);
+  const [remainingToBePaid, setRemainingToBePaid] = useState(0);
   const [minThreshold, setMinThreshold] = useState(500);
   const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(false);
 
@@ -43,12 +54,16 @@ export default function WithdrawalsPage() {
       earnedTotal?: number;
       deficit?: number;
       pendingTotal?: number;
+      withdrawalInProgress?: number;
       completedTotal?: number;
+      totalPaid?: number;
+      remainingToBePaid?: number;
       withdrawalsEnabled?: boolean;
       minWithdrawal?: number;
       withdrawals?: Array<{
         id: string;
         requestedAt: string;
+        completedAt?: string | null;
         amount: number;
         upiId: string;
         status: string;
@@ -64,11 +79,22 @@ export default function WithdrawalsPage() {
       if (typeof data.deficit === "number" && Number.isFinite(data.deficit)) {
         setDeficit(data.deficit);
       }
-      if (typeof data.pendingTotal === "number" && Number.isFinite(data.pendingTotal)) {
-        setPendingTotal(data.pendingTotal);
+      const inProgress =
+        typeof data.withdrawalInProgress === "number" && Number.isFinite(data.withdrawalInProgress)
+          ? data.withdrawalInProgress
+          : data.pendingTotal;
+      if (typeof inProgress === "number" && Number.isFinite(inProgress)) {
+        setPendingTotal(inProgress);
       }
-      if (typeof data.completedTotal === "number" && Number.isFinite(data.completedTotal)) {
-        setCompletedTotal(data.completedTotal);
+      const paid =
+        typeof data.totalPaid === "number" && Number.isFinite(data.totalPaid)
+          ? data.totalPaid
+          : data.completedTotal;
+      if (typeof paid === "number" && Number.isFinite(paid)) {
+        setCompletedTotal(paid);
+      }
+      if (typeof data.remainingToBePaid === "number" && Number.isFinite(data.remainingToBePaid)) {
+        setRemainingToBePaid(data.remainingToBePaid);
       }
       setWithdrawalsEnabled(data.withdrawalsEnabled === true);
 
@@ -88,6 +114,15 @@ export default function WithdrawalsPage() {
             amount: `₹${w.amount}`,
             upiId: w.upiId,
             status: w.status,
+            completedAt: w.completedAt
+              ? new Date(w.completedAt).toLocaleString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : undefined,
             reference:
               w.reference ||
               (w.status === "APPROVED"
@@ -418,7 +453,12 @@ export default function WithdrawalsPage() {
                           </span>
                         </td>
                         <td className="py-3.5 font-mono text-[11px] text-slate-500">
-                          {wd.reference}
+                          <div>{wd.reference}</div>
+                          {wd.status === "COMPLETED" && wd.completedAt && (
+                            <div className="font-sans text-[10px] text-emerald-700 mt-0.5 font-semibold">
+                              Settled: {wd.completedAt}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -436,25 +476,29 @@ export default function WithdrawalsPage() {
               Available Referral Balance
             </span>
             <div className="text-3xl sm:text-4xl font-black text-slate-900 mt-2">
-              ₹{balance}
+              {formatInr(balance)}
             </div>
 
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-2 text-xs text-slate-600">
               <div className="flex items-center justify-between">
+                <span>Total Paid:</span>
+                <span className="font-bold text-emerald-600">{formatInr(completedTotal)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Remaining to Be Paid:</span>
+                <span className="font-bold text-indigo-600">{formatInr(remainingToBePaid)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Withdrawal in Progress:</span>
+                <span className="font-bold text-amber-600">{formatInr(pendingTotal)}</span>
+              </div>
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
                 <span>Total Net Earned:</span>
-                <span className="font-bold text-slate-900">₹{earnedTotal}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Pending / In-Review:</span>
-                <span className="font-bold text-amber-600">₹{pendingTotal}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Completed Paid Out:</span>
-                <span className="font-bold text-emerald-600">₹{completedTotal}</span>
+                <span className="font-bold text-slate-900">{formatInr(earnedTotal)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Minimum Payout:</span>
-                <span className="font-bold text-slate-900">₹{minThreshold}</span>
+                <span className="font-bold text-slate-900">{formatInr(minThreshold)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span>Disbursement Mode:</span>
@@ -463,6 +507,9 @@ export default function WithdrawalsPage() {
                 </span>
               </div>
             </div>
+            <p className="text-[11px] text-slate-400 mt-3 leading-relaxed">
+              Remaining to Be Paid includes your available referral earnings plus any withdrawal requests currently in progress.
+            </p>
           </div>
 
           <div className="bg-slate-900 text-slate-300 rounded-3xl p-6 border border-slate-800 space-y-3">

@@ -36,12 +36,26 @@ interface LedgerEntry {
 interface ReferralStats {
   totalEarned: number;
   availableBalance: number;
+  deficit?: number;
+  totalPaid?: number;
+  pendingWithdrawalTotal?: number;
+  withdrawalInProgress?: number;
+  remainingToBePaid?: number;
   minWithdrawal?: number;
   commissionPercent?: number;
   converted: number;
   pending: number;
   total: number;
   conversionRate: number;
+}
+
+function formatInr(value: number): string {
+  const safe = Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
+  const hasFraction = Math.abs(safe % 1) > 0.001;
+  return `₹${safe.toLocaleString("en-IN", {
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
+  })}`;
 }
 
 export default function ReferralsDashboardPage() {
@@ -228,6 +242,58 @@ export default function ReferralsDashboardPage() {
           >
             Go to UPI Withdrawals <ArrowUpRight className="w-3.5 h-3.5" />
           </Link>
+        </div>
+      </div>
+
+      {/* Withdrawal Payout Summary */}
+      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">
+              Payout Status Breakdown
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Remaining to Be Paid includes your available referral earnings plus any withdrawal requests currently in progress.
+            </p>
+          </div>
+          <Link
+            href="/dashboard/withdrawals"
+            className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1 shrink-0"
+          >
+            View Withdrawal History <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+              Total Paid
+            </div>
+            <div className="text-2xl font-black text-emerald-700 mt-1">
+              {loading ? <span className="animate-pulse bg-emerald-200/70 rounded w-16 h-7 block" /> : formatInr(stats.totalPaid ?? 0)}
+            </div>
+            <div className="text-[11px] text-emerald-800/80 mt-0.5">Settled to your UPI</div>
+          </div>
+
+          <div className="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+              Remaining to Be Paid
+            </div>
+            <div className="text-2xl font-black text-indigo-700 mt-1">
+              {loading ? <span className="animate-pulse bg-indigo-200/70 rounded w-16 h-7 block" /> : formatInr(stats.remainingToBePaid ?? stats.availableBalance)}
+            </div>
+            <div className="text-[11px] text-indigo-900/75 mt-0.5">Available balance + requests in progress</div>
+          </div>
+
+          <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              Withdrawal in Progress
+            </div>
+            <div className="text-2xl font-black text-amber-700 mt-1">
+              {loading ? <span className="animate-pulse bg-amber-200/70 rounded w-16 h-7 block" /> : formatInr(stats.withdrawalInProgress ?? stats.pendingWithdrawalTotal ?? 0)}
+            </div>
+            <div className="text-[11px] text-amber-900/75 mt-0.5">Requested &amp; reserved for payout</div>
+          </div>
         </div>
       </div>
 

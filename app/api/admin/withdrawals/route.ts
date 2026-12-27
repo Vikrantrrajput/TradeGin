@@ -8,6 +8,7 @@ import {
 } from "@/lib/services";
 import { LedgerType, ReferralStatus, Role, WithdrawalStatus } from "@prisma/client";
 import { z } from "zod";
+import { calculateAdminWithdrawalSummary } from "@/lib/withdrawal-summary";
 
 const actionSchema = z.object({
   withdrawalId: z.string().min(1),
@@ -148,6 +149,8 @@ export async function GET() {
       auditsByWithdrawal.set(log.entityId, list);
     }
 
+    const summary = calculateAdminWithdrawalSummary(withdrawals);
+
     const formatted = withdrawals.map((w) => {
       const stats = balanceByUser.get(w.userId) ?? {
         netBalance: 0,
@@ -158,6 +161,8 @@ export async function GET() {
         w.status === WithdrawalStatus.PENDING ||
         w.status === WithdrawalStatus.APPROVED ||
         w.status === WithdrawalStatus.PROCESSING;
+      const itemAudits = auditsByWithdrawal.get(w.id) ?? [];
+      const paidAudit = itemAudits.find((log) => log.action === "WITHDRAWAL_MARKED_PAID");
 
       return {
         id: w.id,
@@ -170,6 +175,7 @@ export async function GET() {
         maskedUpiId: maskUpiId(w.upiId),
         status: w.status,
         reference: w.adminNotes || undefined,
+        settledBy: w.status === WithdrawalStatus.COMPLETED ? paidAudit?.actor : undefined,
         requestedAt: new Date(w.requestedAt).toLocaleString("en-IN", {
           day: "2-digit",
           month: "short",
@@ -185,7 +191,7 @@ export async function GET() {
           totalReversed: Number(stats.totalReversed.toFixed(2)),
           rewardedReferrals: rewardedReferralsByUser.get(w.userId) ?? 0,
         },
-        auditHistory: auditsByWithdrawal.get(w.id) ?? [],
+        auditHistory: itemAudits,
       };
     });
 
@@ -194,6 +200,7 @@ export async function GET() {
         success: true,
         withdrawalsEnabled,
         activeAdminCount,
+        summary,
         withdrawals: formatted,
       },
       { headers: { "Cache-Control": "no-store" } }
