@@ -31,6 +31,15 @@ export function Navbar() {
   useEffect(() => {
     setMobileOpen(false);
     setUserMenuOpen(false);
+    if (typeof window !== "undefined") {
+      const refParam = new URLSearchParams(window.location.search).get("ref")?.trim().toUpperCase();
+      if (refParam && /^[A-Z0-9_-]{4,24}$/.test(refParam)) {
+        try {
+          window.localStorage.setItem("tradegin_ref", refParam);
+        } catch {}
+        document.cookie = `tradegin_ref=${encodeURIComponent(refParam)}; path=/; max-age=604800; SameSite=Lax`;
+      }
+    }
   }, [pathname]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");

@@ -117,12 +117,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       try {
         const dbUser = await prisma.user.findUnique({
           where: { id: token.id as string },
-          select: { id: true, email: true, role: true },
+          select: { id: true, email: true, role: true, referralCode: true },
         });
         if (!dbUser || isArchivedAccountEmail(dbUser.email)) {
           return { ...token, id: "", role: "", invalidated: true };
         }
         token.role = dbUser.role;
+        if (dbUser.referralCode) {
+          token.referralCode = dbUser.referralCode;
+        }
       } catch {
         if (isProduction) {
           return { ...token, id: "", role: "", invalidated: true };

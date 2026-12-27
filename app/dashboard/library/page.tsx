@@ -260,7 +260,7 @@ function LibraryContent() {
 
                     <p className="text-xs text-slate-500 mb-6 flex items-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5 text-slate-400" />
-                      {st.market || "All Markets"} • {st.timeframe || "Multi-Timeframe"}
+                      {st.market || "All Markets"}
                       {st.pages ? ` • ${st.pages} Pages` : ""}
                     </p>
                   </div>

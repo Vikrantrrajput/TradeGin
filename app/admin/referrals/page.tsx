@@ -29,7 +29,8 @@ interface ReferralItem {
   product: string;
   purchaseAmount: number;
   rewardAmount: number;
-  status: "CREDITED" | "PENDING_PURCHASE" | "PENDING";
+  hasPaidPurchase?: boolean;
+  status: "CREDITED" | "PENDING_PURCHASE" | "PENDING" | "INELIGIBLE" | "REVERSED";
   date: string;
 }
 
@@ -270,20 +271,32 @@ export default function AdminReferralsPage() {
                       +₹{item.rewardAmount.toLocaleString("en-IN")}
                     </td>
                     <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                          item.status === "CREDITED"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
-                        }`}
-                      >
-                        {item.status === "CREDITED" ? (
+                      {item.status === "CREDITED" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        ) : (
+                          Reward Credited
+                        </span>
+                      ) : item.status === "REVERSED" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          <AlertCircle className="w-3 h-3 text-rose-600" />
+                          Reward Reversed
+                        </span>
+                      ) : item.status === "INELIGIBLE" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          <AlertCircle className="w-3 h-3 text-slate-500" />
+                          Ineligible Purchase
+                        </span>
+                      ) : item.hasPaidPurchase ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          <Clock className="w-3 h-3 text-indigo-600" />
+                          Processing Reward
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
                           <Clock className="w-3 h-3 text-amber-600" />
-                        )}
-                        {item.status === "CREDITED" ? "Credited" : "Pending Purchase"}
-                      </span>
+                          Pending Purchase
+                        </span>
+                      )}
                     </td>
                     <td className="px-6 py-4 text-xs text-slate-500">
                       {new Date(item.date).toLocaleDateString("en-IN", {

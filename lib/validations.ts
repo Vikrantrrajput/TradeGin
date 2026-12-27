@@ -157,9 +157,10 @@ export const updateWithdrawalSchema = z.object({
 export const settingsSchema = z.object({
   referralRewardAmount: z.number().nonnegative().optional(),
   ebookReferralAmount: z.number().nonnegative().optional(),
+  strategyReferralAmount: z.number().nonnegative().nullable().optional(),
   courseReferralAmount: z.number().nonnegative().optional(),
   minWithdrawalAmount: z.number().nonnegative().optional(),
-  referralEligibleTypes: z.array(z.enum(["EBOOK", "COURSE"])).optional(),
+  referralEligibleTypes: z.array(z.enum(["EBOOK", "STRATEGY", "COURSE"])).optional(),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;

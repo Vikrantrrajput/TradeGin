@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { processRazorpayCheckout } from "@/lib/razorpay-client";
+import { calculateProductPricing, formatInr, toPaise, fromPaise } from "@/lib/pricing";
 
 export interface PublicEbookDetail {
   id: string;
@@ -42,7 +43,12 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
   const [couponError, setCouponError] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
 
-  const finalPrice = discount ? Math.max(0, ebook.price - discount) : ebook.price;
+  const pricing = calculateProductPricing(ebook.price, "EBOOK");
+  const isPaid = pricing.originalPricePaise > 0;
+  const finalPricePaise = discount
+    ? Math.max(0, pricing.sellingPricePaise - toPaise(discount))
+    : pricing.sellingPricePaise;
+  const finalPrice = fromPaise(finalPricePaise);
 
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) return;
@@ -52,7 +58,7 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
       const res = await fetch("/api/coupons/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponCode, orderAmount: ebook.price }),
+        body: JSON.stringify({ code: couponCode, orderAmount: pricing.sellingPriceInr }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -258,19 +264,35 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
 
               {/* Price Display */}
               <div className="pt-2">
-                <div className="flex items-baseline gap-3">
-                  <span className="text-3xl sm:text-4xl font-black text-slate-900">
-                    ₹{finalPrice.toLocaleString("en-IN")}
-                  </span>
-                  {discount && (
-                    <span className="text-base text-slate-400 line-through font-medium">
-                      ₹{ebook.price.toLocaleString("en-IN")}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 mt-1 font-medium">
-                  One-time payment • Lifetime library access
-                </p>
+                {isPaid ? (
+                  <>
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="text-3xl sm:text-4xl font-black text-slate-900">
+                        {formatInr(finalPrice)}
+                      </span>
+                      {(pricing.hasAutomaticDiscount || (discount !== null && discount > 0)) && (
+                        <span className="text-base text-slate-400 line-through font-medium">
+                          {formatInr(pricing.originalPriceInr)}
+                        </span>
+                      )}
+                      {pricing.hasAutomaticDiscount && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold uppercase">
+                          10% OFF
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1 font-medium">
+                      One-time payment • Lifetime library access
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-3xl sm:text-4xl font-black text-emerald-600">Free</div>
+                    <p className="text-xs text-slate-500 mt-1 font-medium">
+                      Included free • Instant access
+                    </p>
+                  </>
+                )}
               </div>
 
               {/* Coupon Box */}
@@ -293,7 +315,7 @@ export function EbookDetailClient({ ebook }: { ebook: PublicEbookDetail }) {
                 </div>
                 {discount !== null && discount > 0 && (
                   <p className="text-xs text-emerald-600 font-semibold mt-1.5 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Coupon applied: ₹{discount} off!
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Coupon applied: {formatInr(discount)} extra off!
                   </p>
                 )}
                 {couponError && (

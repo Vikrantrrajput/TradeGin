@@ -20,6 +20,7 @@ export async function getSettingNumber(key: string, defaultValue: number): Promi
 export async function getReferralSettings() {
   const keys = [
     "ebook_referral_amount",
+    "strategy_fixed_reward_fallback",
     "course_referral_amount",
     "referral_reward_amount",
     "min_withdrawal_amount",
@@ -36,11 +37,28 @@ export async function getReferralSettings() {
 
   const map = new Map(settings.map((s) => [s.key, s.value]));
 
-  const ebookAmount = parseFloat(map.get("ebook_referral_amount") ?? "100") || 100;
-  const courseAmount = parseFloat(map.get("course_referral_amount") ?? "1000") || 1000;
-  const defaultAmount = parseFloat(map.get("referral_reward_amount") ?? "100") || 100;
-  const minWithdrawal = parseFloat(map.get("min_withdrawal_amount") ?? "500") || 500;
-  const commissionPercent = parseFloat(map.get("referral_commission_percent") ?? "10") || 10;
+  const parseSettingNum = (key: string, fallback: number): number => {
+    const raw = map.get(key);
+    if (raw === undefined || raw.trim() === "") return fallback;
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+  };
+
+  const rawStrategyFallback = map.get("strategy_fixed_reward_fallback");
+  const parsedStrategyFallback =
+    rawStrategyFallback !== undefined && rawStrategyFallback.trim() !== ""
+      ? parseFloat(rawStrategyFallback)
+      : NaN;
+  const strategyAmount =
+    Number.isFinite(parsedStrategyFallback) && parsedStrategyFallback >= 0
+      ? parsedStrategyFallback
+      : null;
+
+  const ebookAmount = parseSettingNum("ebook_referral_amount", 100);
+  const courseAmount = parseSettingNum("course_referral_amount", 1000);
+  const defaultAmount = parseSettingNum("referral_reward_amount", 100);
+  const minWithdrawal = parseSettingNum("min_withdrawal_amount", 500);
+  const commissionPercent = parseSettingNum("referral_commission_percent", 10);
   const programEnabledRaw = map.get("referral_program_enabled") ?? "true";
   const eligibleTypesRaw = map.get("referral_eligible_types") ?? '["EBOOK", "STRATEGY", "COURSE"]';
 
@@ -51,7 +69,16 @@ export async function getReferralSettings() {
 
   const enabled = programEnabledRaw !== "false";
 
-  return { ebookAmount, courseAmount, defaultAmount, minWithdrawal, eligibleTypes, commissionPercent, enabled };
+  return {
+    ebookAmount,
+    strategyAmount,
+    courseAmount,
+    defaultAmount,
+    minWithdrawal,
+    eligibleTypes,
+    commissionPercent,
+    enabled,
+  };
 }
 
 // ============================================================
@@ -165,7 +192,8 @@ export async function processReferralReward(
     // Check if this product type is eligible (STRATEGY defaults to EBOOK eligibility if setting predates STRATEGY)
     const isStrategyViaEbookDefault =
       productType === "STRATEGY" && settings.eligibleTypes.includes("EBOOK");
-    if (!settings.eligibleTypes.includes(productType) && !isStrategyViaEbookDefault) return;
+    const isTypeEligible =
+      settings.eligibleTypes.includes(productType) || isStrategyViaEbookDefault;
 
     // Check if referred user already has a terminal referral outcome (one-time per referred user)
     const existingReferral = await tx.referral.findUnique({
@@ -197,9 +225,26 @@ export async function processReferralReward(
     });
     if (!referrer || referrer.id === buyerId) return;
 
-    // Determine reward amount: commission percent (default 10%)
-    const percent = settings.commissionPercent || 10;
-    let rewardAmount = Math.max(0, Math.round((finalPrice * percent) / 100));
+    // Reward precedence:
+    // 1. Product-level ReferralEligibility override / ineligibility
+    // 2. Category fixed override (EBOOK, COURSE, or STRATEGY matched by category name)
+    // 3. Default percentage commission (referral_commission_percent > 0)
+    // 4. Product-type fixed fallback when percent is 0 (ebook_referral_amount, strategy_fixed_reward_fallback, course_referral_amount)
+    const percent = Number.isFinite(settings.commissionPercent) ? settings.commissionPercent : 10;
+    let rewardAmount = 0;
+    if (percent > 0) {
+      rewardAmount = Math.max(0, Math.round((finalPrice * percent) / 100));
+    } else if (productType === "EBOOK") {
+      rewardAmount = settings.ebookAmount;
+    } else if (productType === "STRATEGY") {
+      rewardAmount = settings.strategyAmount ?? 0;
+    } else if (productType === "COURSE") {
+      rewardAmount = settings.courseAmount;
+    } else {
+      rewardAmount = settings.defaultAmount;
+    }
+
+    let isProductEligible = isTypeEligible;
 
     // Check category-level override and product eligibility in a consolidated lookup
     try {
@@ -224,17 +269,36 @@ export async function processReferralReward(
           if (ebook?.category?.referralAmount) {
             rewardAmount = Number(ebook.category.referralAmount);
           }
+        } else if (purchaseRecord.productType === "STRATEGY") {
+          const strategy = await tx.strategy.findFirst({
+            where: { OR: [{ id: purchaseRecord.productId }, { slug: purchaseRecord.productId }] },
+            select: { category: true },
+          });
+          if (strategy?.category) {
+            const matchedCat = await tx.category.findFirst({
+              where: {
+                active: true,
+                OR: [
+                  { name: { equals: strategy.category, mode: "insensitive" } },
+                  { slug: strategy.category.toLowerCase().trim() },
+                ],
+              },
+              select: { referralAmount: true },
+            });
+            if (matchedCat?.referralAmount) {
+              rewardAmount = Number(matchedCat.referralAmount);
+            }
+          }
         }
 
         const eligibility = await tx.referralEligibility.findUnique({
           where: { productId: purchaseRecord.productId },
         });
         if (eligibility) {
-          // Strict Eligibility Guard: If marked ineligible, award zero referral reward
           if (!eligibility.eligible) {
-            return;
-          }
-          if (eligibility.rewardOverride) {
+            isProductEligible = false;
+            rewardAmount = 0;
+          } else if (eligibility.rewardOverride) {
             rewardAmount = Number(eligibility.rewardOverride);
           }
         }
@@ -242,9 +306,7 @@ export async function processReferralReward(
     } catch {}
 
     // Strict Margin Guardrail: Referral commission can NEVER exceed the actual collected amount paid
-    rewardAmount = Math.max(0, Math.min(rewardAmount, finalPrice));
-
-    if (rewardAmount <= 0) return;
+    rewardAmount = isProductEligible ? Math.max(0, Math.min(rewardAmount, finalPrice)) : 0;
 
     // Serialize all ledger credits/reversals/withdrawals for this referrer on their User row
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${referrer.id} FOR UPDATE`;
@@ -268,6 +330,37 @@ export async function processReferralReward(
         postLockReferral.status === ReferralStatus.REVERSED ||
         postLockReferral.status === ReferralStatus.INELIGIBLE)
     ) {
+      return;
+    }
+
+    // If paid purchase completed cleanly but is ineligible or yields ₹0 rounded commission
+    // (e.g., heavily coupon-discounted ₹1 checkout or ReferralEligibility=false),
+    // record INELIGIBLE linked to the qualifying purchase instead of leaving Referral stuck PENDING forever.
+    if (!isProductEligible || rewardAmount <= 0) {
+      if (postLockReferral) {
+        await tx.referral.update({
+          where: { id: postLockReferral.id },
+          data: {
+            purchaseId,
+            rewardAmount: new Decimal(0),
+            commissionRate: new Decimal(percent),
+            commissionableAmount: new Decimal(finalPrice),
+            status: ReferralStatus.INELIGIBLE,
+          },
+        });
+      } else {
+        await tx.referral.create({
+          data: {
+            referrerId: referrer.id,
+            referredUserId: buyerId,
+            purchaseId,
+            rewardAmount: new Decimal(0),
+            commissionRate: new Decimal(percent),
+            commissionableAmount: new Decimal(finalPrice),
+            status: ReferralStatus.INELIGIBLE,
+          },
+        });
+      }
       return;
     }
 

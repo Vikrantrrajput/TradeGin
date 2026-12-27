@@ -20,7 +20,6 @@ interface LoadedStrategy {
   title: string;
   slug: string;
   category: string;
-  timeframe: string;
   winRate: string;
   riskReward: string;
   market: string;
@@ -183,7 +182,7 @@ export default function StrategyReaderPage() {
             <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm space-y-6">
               <div>
                 <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
-                  {strategy.category} • {strategy.market} • {strategy.timeframe}
+                  {strategy.category} • {strategy.market}
                 </span>
                 <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
                   {strategy.title}

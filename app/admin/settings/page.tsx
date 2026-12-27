@@ -28,7 +28,7 @@ export default function AdminSettingsPage() {
   const [withdrawalsEnabled, setWithdrawalsEnabled] = useState(false);
   const [referralCommissionPercent, setReferralCommissionPercent] = useState(10);
   const [ebookReferralAmount, setEbookReferralAmount] = useState(100);
-  const [courseReferralAmount, setCourseReferralAmount] = useState(1000);
+  const [strategyReferralAmount, setStrategyReferralAmount] = useState<string>("");
   const [minWithdrawalAmount, setMinWithdrawalAmount] = useState(200);
 
   const [policyPrivacyUrl, setPolicyPrivacyUrl] = useState("/privacy");
@@ -53,9 +53,22 @@ export default function AdminSettingsPage() {
           setBusinessInfo(data.settings.businessInfo || "TradeGin Digital Education Platform");
           setReferralProgramEnabled(data.settings.referralProgramEnabled !== false);
           setWithdrawalsEnabled(data.settings.withdrawalsEnabled === true);
-          setReferralCommissionPercent(data.settings.referralCommissionPercent || 10);
-          setEbookReferralAmount(data.settings.ebookReferralAmount || 100);
-          setCourseReferralAmount(data.settings.courseReferralAmount || 1000);
+          setReferralCommissionPercent(
+            data.settings.referralCommissionPercent !== undefined
+              ? data.settings.referralCommissionPercent
+              : 10
+          );
+          setEbookReferralAmount(
+            data.settings.ebookReferralAmount !== undefined
+              ? data.settings.ebookReferralAmount
+              : 100
+          );
+          setStrategyReferralAmount(
+            data.settings.strategyReferralAmount !== null &&
+              data.settings.strategyReferralAmount !== undefined
+              ? String(data.settings.strategyReferralAmount)
+              : ""
+          );
           setMinWithdrawalAmount(data.settings.minWithdrawalAmount || 200);
           setPolicyPrivacyUrl(data.settings.policyPrivacyUrl || "/privacy");
           setPolicyTermsUrl(data.settings.policyTermsUrl || "/terms");
@@ -80,6 +93,9 @@ export default function AdminSettingsPage() {
     setSaveError("");
 
     try {
+      const parsedStrategyFallback =
+        strategyReferralAmount.trim() === "" ? null : Number(strategyReferralAmount);
+
       const res = await fetch("/api/admin/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -92,7 +108,7 @@ export default function AdminSettingsPage() {
           withdrawalsEnabled,
           referralCommissionPercent,
           ebookReferralAmount,
-          courseReferralAmount,
+          strategyReferralAmount: parsedStrategyFallback,
           minWithdrawalAmount,
           policyPrivacyUrl,
           policyTermsUrl,
@@ -286,15 +302,19 @@ export default function AdminSettingsPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Course Fixed Reward Fallback (₹)
+                Strategy Fixed Reward Fallback (₹)
               </label>
               <input
                 type="number"
                 min={0}
-                value={courseReferralAmount}
-                onChange={(e) => setCourseReferralAmount(Number(e.target.value))}
+                placeholder="Not configured (uses commission % or category override)"
+                value={strategyReferralAmount}
+                onChange={(e) => setStrategyReferralAmount(e.target.value)}
                 className="w-full px-4 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
               />
+              <span className="text-[11px] text-slate-400 mt-1 block">
+                Used when Commission Rate is 0% and no category/product override exists. Leave blank to keep Strategy default behavior.
+              </span>
             </div>
           </div>
 

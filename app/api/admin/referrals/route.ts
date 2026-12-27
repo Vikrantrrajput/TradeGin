@@ -22,32 +22,79 @@ export async function GET() {
       const dbReferrals = await prisma.referral.findMany({
         include: {
           referrer: { select: { id: true, name: true, email: true, referralCode: true } },
-          referredUser: { select: { id: true, name: true, email: true } },
+          referredUser: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              purchases: {
+                where: { paymentStatus: "PAID" },
+                select: { id: true, productType: true, productId: true, finalPrice: true },
+                orderBy: { createdAt: "desc" },
+                take: 1,
+              },
+            },
+          },
           purchase: true,
         },
         orderBy: { createdAt: "desc" },
       });
 
-      const formatted = dbReferrals.map((r) => ({
-        id: r.id,
-        referrerName: r.referrer.name,
-        referrerEmail: r.referrer.email,
-        referrerCode: r.referrer.referralCode,
-        referredUserName: r.referredUser.name,
-        referredUserEmail: r.referredUser.email,
-        product: r.purchase
-          ? `${r.purchase.productType === "EBOOK" ? "eBook" : "Course"} (#${r.purchase.productId})`
-          : "Pending Enrollment",
-        purchaseAmount: r.purchase ? Number(r.purchase.finalPrice) : 0,
-        rewardAmount: Number(r.rewardAmount),
-        status:
+      const productIds = Array.from(
+        new Set(
+          dbReferrals
+            .map((r) => r.purchase?.productId || r.referredUser.purchases[0]?.productId)
+            .filter((v): v is string => Boolean(v))
+        )
+      );
+      const [ebooks, strategies, courses] = productIds.length
+        ? await Promise.all([
+            prisma.ebook.findMany({ where: { id: { in: productIds } }, select: { id: true, title: true } }),
+            prisma.strategy.findMany({ where: { id: { in: productIds } }, select: { id: true, title: true } }),
+            prisma.course.findMany({ where: { id: { in: productIds } }, select: { id: true, title: true } }),
+          ])
+        : [[], [], []];
+      const titleMap = new Map<string, string>();
+      for (const item of [...ebooks, ...strategies, ...courses]) {
+        titleMap.set(item.id, item.title);
+      }
+
+      const formatted = dbReferrals.map((r) => {
+        const linkedPurchase = r.purchase || r.referredUser.purchases[0] || null;
+        const typeLabel =
+          linkedPurchase?.productType === "EBOOK"
+            ? "eBook"
+            : linkedPurchase?.productType === "STRATEGY"
+            ? "Strategy"
+            : "Course";
+        const productTitle = linkedPurchase
+          ? `${typeLabel}: ${titleMap.get(linkedPurchase.productId) || `#${linkedPurchase.productId}`}`
+          : "Pending Enrollment";
+
+        const status =
           r.status === "REWARDED"
             ? "CREDITED"
             : r.status === "REVERSED"
             ? "REVERSED"
-            : "PENDING_PURCHASE",
-        date: r.createdAt.toISOString(),
-      }));
+            : r.status === "INELIGIBLE"
+            ? "INELIGIBLE"
+            : "PENDING_PURCHASE";
+
+        return {
+          id: r.id,
+          referrerName: r.referrer.name,
+          referrerEmail: r.referrer.email,
+          referrerCode: r.referrer.referralCode,
+          referredUserName: r.referredUser.name,
+          referredUserEmail: r.referredUser.email,
+          product: productTitle,
+          purchaseAmount: linkedPurchase ? Number(linkedPurchase.finalPrice) : 0,
+          rewardAmount: Number(r.rewardAmount),
+          hasPaidPurchase: Boolean(r.purchase || r.referredUser.purchases.length > 0),
+          status,
+          date: r.createdAt.toISOString(),
+        };
+      });
 
       return NextResponse.json({ success: true, referrals: formatted });
     } catch {

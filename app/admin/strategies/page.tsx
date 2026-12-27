@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AdminMediaUploader } from "@/components/admin/AdminMediaUploader";
+import { calculateProductPricing, formatInr } from "@/lib/pricing";
 
 interface BundledPdfOption {
   id: string;
@@ -34,14 +35,12 @@ interface StrategyItem {
   title: string;
   slug: string;
   category: string;
-  timeframe: string;
   winRate: string;
   riskReward: string;
   market: string;
   description: string;
   rules: string[];
   whatYouWillLearn?: string[];
-  indicatorBadge: string | null;
   difficulty: "Beginner" | "Intermediate" | "Advanced";
   price?: number;
   coverImage?: string | null;
@@ -68,14 +67,12 @@ export default function AdminStrategiesPage() {
     title: "",
     slug: "",
     category: "Intraday Strategy",
-    timeframe: "15m / Daily",
     winRate: "Rule-Based",
     riskReward: "1:2.5",
     market: "Nifty & Bank Nifty",
     description: "",
     rulesText: "",
     whatYouWillLearnText: "",
-    indicatorBadge: "Pure Price Action",
     difficulty: "Intermediate" as "Beginner" | "Intermediate" | "Advanced",
     price: "0",
     pages: "",
@@ -127,14 +124,12 @@ export default function AdminStrategiesPage() {
       title: "",
       slug: "",
       category: "Intraday Strategy",
-      timeframe: "15m / Daily",
       winRate: "Rule-Based",
       riskReward: "1:2.5",
       market: "Nifty & Bank Nifty",
       description: "",
       rulesText: "",
       whatYouWillLearnText: "",
-      indicatorBadge: "Pure Price Action",
       difficulty: "Intermediate",
       price: "0",
       pages: "",
@@ -157,14 +152,12 @@ export default function AdminStrategiesPage() {
       title: item.title,
       slug: item.slug,
       category: item.category,
-      timeframe: item.timeframe || "",
       winRate: item.winRate || "",
       riskReward: item.riskReward || "",
       market: item.market || "",
       description: item.description,
       rulesText: (item.rules || []).join("\n"),
       whatYouWillLearnText: (item.whatYouWillLearn || []).join("\n"),
-      indicatorBadge: item.indicatorBadge || "Pure Price Action",
       difficulty: item.difficulty,
       price: String(item.price ?? 0),
       pages: item.pages ? String(item.pages) : "",
@@ -200,14 +193,12 @@ export default function AdminStrategiesPage() {
       title: formData.title,
       slug: formData.slug || undefined,
       category: formData.category.trim() || "Trading Strategy",
-      timeframe: formData.timeframe.trim() || undefined,
       winRate: formData.winRate.trim() || undefined,
       riskReward: formData.riskReward.trim() || undefined,
       market: formData.market.trim() || undefined,
       description: formData.description,
       rules,
       whatYouWillLearn,
-      indicatorBadge: formData.indicatorBadge.trim() || undefined,
       difficulty: formData.difficulty,
       price: Number(formData.price || 0),
       pages: formData.pages ? Number(formData.pages) : null,
@@ -365,7 +356,7 @@ export default function AdminStrategiesPage() {
                 <tr>
                   <th className="px-6 py-4">Strategy & Category</th>
                   <th className="px-6 py-4">Price &amp; Format</th>
-                  <th className="px-6 py-4">Market & Timeframe</th>
+                  <th className="px-6 py-4">Market</th>
                   <th className="px-6 py-4">Win Rate / RR</th>
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4">Featured</th>
@@ -373,22 +364,30 @@ export default function AdminStrategiesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium">
-                {strategies.map((item) => (
+                {strategies.map((item) => {
+                  const stratPricing = calculateProductPricing(Number(item.price ?? 0), "STRATEGY");
+                  return (
                   <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="px-6 py-4">
                       <div className="font-bold text-slate-900">{item.title}</div>
                       <div className="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
                         <span className="text-emerald-600 font-semibold">{item.category}</span>
                         <span>•</span>
-                        <span>{item.indicatorBadge || "Pure Price Action"}</span>
+                        <span>{item.difficulty}</span>
                       </div>
                     </td>
                     <td className="px-6 py-4">
                       <div className="font-black text-slate-900">
-                        {item.price && Number(item.price) > 0
-                          ? `₹${Number(item.price).toLocaleString("en-IN")}`
+                        {stratPricing.originalPricePaise > 0
+                          ? `${formatInr(stratPricing.sellingPriceInr)}`
                           : "Free"}
                       </div>
+                      {stratPricing.hasAutomaticDiscount && (
+                        <div className="text-[11px] text-slate-400">
+                          <span className="line-through mr-1">{formatInr(stratPricing.originalPriceInr)}</span>
+                          <span className="text-emerald-600 font-bold">10% OFF</span>
+                        </div>
+                      )}
                       <div className="text-xs text-slate-400 flex items-center gap-1 mt-0.5">
                         {item.fileKey ? (
                           <span className="inline-flex items-center gap-1 text-indigo-600 font-semibold">
@@ -401,7 +400,6 @@ export default function AdminStrategiesPage() {
                     </td>
                     <td className="px-6 py-4">
                       <div className="text-slate-800 font-semibold">{item.market}</div>
-                      <div className="text-xs text-slate-400">{item.timeframe}</div>
                     </td>
                     <td className="px-6 py-4">
                       <span className="inline-flex items-center gap-1 text-emerald-600 font-bold">
@@ -460,7 +458,8 @@ export default function AdminStrategiesPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                );
+                })}
               </tbody>
             </table>
           </div>
@@ -529,19 +528,6 @@ export default function AdminStrategiesPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Timeframe
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.timeframe}
-                    onChange={(e) => setFormData({ ...formData, timeframe: e.target.value })}
-                    placeholder="e.g. 5m / 15m"
-                    className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Win Rate
                   </label>
                   <input
@@ -565,9 +551,7 @@ export default function AdminStrategiesPage() {
                     className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
                   />
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
                     Difficulty Level
@@ -587,34 +571,35 @@ export default function AdminStrategiesPage() {
                     <option value="Advanced">Advanced</option>
                   </select>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Indicator Badge
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.indicatorBadge}
-                    onChange={(e) => setFormData({ ...formData, indicatorBadge: e.target.value })}
-                    placeholder="e.g. Pure Price Action, VWAP + EMA"
-                    className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm"
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1">
-                    Selling Price (₹) — 0 for Free
+                    Original Price (₹) — 0 for Free
                   </label>
                   <input
                     type="number"
                     min="0"
+                    step="0.01"
                     value={formData.price}
                     onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                    placeholder="e.g. 499 (or 0 for free)"
+                    placeholder="e.g. 10000 (or 0 for free)"
                     className="w-full px-4 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-bold"
                   />
+                  {(() => {
+                    const p = calculateProductPricing(Number(formData.price || 0), "STRATEGY");
+                    return p.originalPricePaise > 0 ? (
+                      <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                        Original {formatInr(p.originalPriceInr)} → Automatic 10% OFF → Customer Selling Price:{" "}
+                        <strong className="text-slate-900">{formatInr(p.sellingPriceInr)}</strong>
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Free community resource (no charge). Paid prices automatically receive 10% OFF.
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <div>

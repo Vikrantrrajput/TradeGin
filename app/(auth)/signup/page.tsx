@@ -14,14 +14,32 @@ function SignupForm() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [referralCode, setReferralCode] = useState(refCodeParam);
+  const [referralCode, setReferralCode] = useState(() => refCodeParam.trim().toUpperCase());
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (refCodeParam) {
-      setReferralCode(refCodeParam);
+    const cleanParam = refCodeParam.trim().toUpperCase();
+    if (cleanParam) {
+      try {
+        window.localStorage.setItem("tradegin_ref", cleanParam);
+      } catch {}
+      document.cookie = `tradegin_ref=${encodeURIComponent(cleanParam)}; path=/; max-age=604800; SameSite=Lax`;
+      queueMicrotask(() => setReferralCode(cleanParam));
+      return;
+    }
+
+    let stored = "";
+    try {
+      stored = window.localStorage.getItem("tradegin_ref") || "";
+    } catch {}
+    if (!stored) {
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)tradegin_ref=([^;]+)/);
+      if (cookieMatch) stored = decodeURIComponent(cookieMatch[1]);
+    }
+    if (stored) {
+      queueMicrotask(() => setReferralCode((prev) => prev || stored.trim().toUpperCase()));
     }
   }, [refCodeParam]);
 
@@ -55,6 +73,11 @@ function SignupForm() {
         setLoading(false);
         return;
       }
+
+      try {
+        window.localStorage.removeItem("tradegin_ref");
+      } catch {}
+      document.cookie = "tradegin_ref=; path=/; max-age=0; SameSite=Lax";
 
       // Auto login after signup
       const loginRes = await signIn("credentials", {

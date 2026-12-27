@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { razorpay, isRazorpayConfigured } from "@/lib/razorpay";
 import { processReferralReward } from "@/lib/services";
 import { isCoursesModuleEnabled } from "@/lib/features";
+import { calculateProductPricing, calculateCheckoutPricing, CouponRuleInput } from "@/lib/pricing";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
@@ -112,8 +113,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check discount coupons strictly in PostgreSQL
-    let discountAmount = 0;
+    // Apply centralized automatic 10% discount (paid eBooks & Strategies) before optional coupon
+    const basePricing = calculateProductPricing(price, productType);
+
+    // Check discount coupons strictly in PostgreSQL against the discounted selling price
+    let validatedCoupon: CouponRuleInput | null = null;
     let normalizedCouponCode: string | null = null;
     if (couponCode && couponCode.trim()) {
       normalizedCouponCode = couponCode.toUpperCase().trim();
@@ -150,7 +154,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (coupon.minOrderValue && price < Number(coupon.minOrderValue)) {
+        if (coupon.minOrderValue && basePricing.sellingPriceInr < Number(coupon.minOrderValue)) {
           return NextResponse.json(
             { error: `A minimum order value of ₹${coupon.minOrderValue} is required to use this coupon.` },
             { status: 400 }
@@ -171,14 +175,11 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (coupon.discountType === "PERCENTAGE") {
-          discountAmount = (price * Number(coupon.discountValue)) / 100;
-          if (coupon.maxDiscountAmount) {
-            discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
-          }
-        } else {
-          discountAmount = Number(coupon.discountValue);
-        }
+        validatedCoupon = {
+          discountType: coupon.discountType,
+          discountValue: Number(coupon.discountValue),
+          maxDiscountAmount: coupon.maxDiscountAmount ? Number(coupon.maxDiscountAmount) : null,
+        };
       } catch (couponErr: any) {
         if (couponErr instanceof Response || couponErr?.status === 400) throw couponErr;
         console.warn("Coupon validation query error:", couponErr);
@@ -189,11 +190,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    discountAmount = Math.min(price, Math.round(discountAmount));
-    const finalPrice = Math.max(0, price - discountAmount);
+    const checkoutPricing = calculateCheckoutPricing(price, productType, validatedCoupon);
+    const originalPrice = checkoutPricing.originalPriceInr;
+    const discountAmount = checkoutPricing.totalDiscountInr;
+    const finalPrice = checkoutPricing.finalPriceInr;
+    const finalPricePaise = checkoutPricing.finalPricePaise;
 
     // Free order bypass (with atomic coupon quota transaction)
-    if (finalPrice === 0) {
+    if (finalPricePaise === 0) {
       const freeId = `free_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       let purchaseId = freeId;
       try {
@@ -203,7 +207,7 @@ export async function POST(req: NextRequest) {
               userId,
               productId: canonicalProductId,
               productType,
-              originalPrice: price,
+              originalPrice,
               discountAmount,
               finalPrice: 0,
               couponCode: normalizedCouponCode,
@@ -273,12 +277,19 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const orderDescription =
+      productType === "EBOOK"
+        ? "TradeGin Trading eBook"
+        : productType === "STRATEGY"
+        ? "TradeGin Strategy Playbook"
+        : "TradeGin Masterclass Video";
+
     // Try real Razorpay order if gateway is truly configured
     let razorpayOrder: any = null;
     if (isRazorpayConfigured) {
       try {
         const options = {
-          amount: Math.round(finalPrice * 100), // in paise
+          amount: finalPricePaise, // exact integer paise
           currency: "INR",
           receipt: `rcpt_${Date.now().toString().slice(-8)}`,
           notes: {
@@ -315,7 +326,7 @@ export async function POST(req: NextRequest) {
             userId,
             productId: canonicalProductId,
             productType,
-            originalPrice: price,
+            originalPrice,
             discountAmount,
             finalPrice,
             couponCode: normalizedCouponCode,
@@ -336,11 +347,11 @@ export async function POST(req: NextRequest) {
         success: true,
         simulated: true,
         orderId: simOrderId,
-        amount: Math.round(finalPrice * 100),
+        amount: finalPricePaise,
         currency: "INR",
         key: "rzp_test_placeholder",
         productName: title,
-        description: `TradeGin ${productType === "EBOOK" ? "Trading eBook" : "Video Masterclass"}`,
+        description: orderDescription,
         prefill: {
           name: session.user.name || "Trader",
           email: session.user.email || "",
@@ -355,7 +366,7 @@ export async function POST(req: NextRequest) {
           userId,
           productId: canonicalProductId,
           productType,
-          originalPrice: price,
+          originalPrice,
           discountAmount,
           finalPrice,
           couponCode: normalizedCouponCode,
@@ -383,7 +394,7 @@ export async function POST(req: NextRequest) {
       currency: razorpayOrder.currency,
       key: publicRazorpayKey,
       productName: title,
-      description: `TradeGin ${productType === "EBOOK" ? "Trading eBook" : "Masterclass Video"}`,
+      description: orderDescription,
       prefill: {
         name: session.user.name || "Trader",
         email: session.user.email || "",

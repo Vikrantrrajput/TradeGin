@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { TrendingUp, ShieldCheck, Sparkles, BookOpen, GraduationCap, Zap, Target } from "lucide-react";
+import { TrendingUp, ShieldCheck, BookOpen, GraduationCap } from "lucide-react";
 import { StrategyCard } from "@/components/products/StrategyCard";
 import { prisma } from "@/lib/db";
 import { isCoursesModuleEnabled } from "@/lib/features";
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export default async function StrategiesCatalogPage() {
   const coursesEnabled = isCoursesModuleEnabled();
-  let dbStrategies: any[] = [];
+  let dbStrategies: Awaited<ReturnType<typeof prisma.strategy.findMany>> = [];
   try {
     dbStrategies = await prisma.strategy.findMany({
       where: { active: true },
@@ -103,14 +103,12 @@ export default async function StrategiesCatalogPage() {
                   title={s.title}
                   slug={s.slug}
                   category={s.category}
-                  timeframe={s.timeframe}
                   winRate={s.winRate}
                   riskReward={s.riskReward}
                   market={s.market}
                   description={s.description}
                   rules={s.rules || []}
-                  indicatorBadge={s.indicatorBadge || "Pure Price Action"}
-                  difficulty={s.difficulty}
+                  difficulty={s.difficulty as "Beginner" | "Intermediate" | "Advanced"}
                   price={Number(s.price ?? 0)}
                   coverImage={s.coverImage || null}
                   hasPdf={Boolean(s.fileKey)}

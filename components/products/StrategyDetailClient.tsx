@@ -15,25 +15,23 @@ import {
   FileText,
   Target,
   BarChart3,
-  Clock,
   Lock,
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { processRazorpayCheckout } from "@/lib/razorpay-client";
+import { calculateProductPricing, formatInr, toPaise, fromPaise } from "@/lib/pricing";
 
 export interface PublicStrategyDetail {
   id: string;
   title: string;
   slug: string;
   category: string;
-  timeframe: string;
   winRate: string;
   riskReward: string;
   market: string;
   description: string;
   rules: string[];
   whatYouWillLearn: string[];
-  indicatorBadge: string;
   difficulty: string;
   price: number;
   coverImage: string | null;
@@ -52,8 +50,12 @@ export function StrategyDetailClient({ strategy }: { strategy: PublicStrategyDet
   const [couponError, setCouponError] = useState("");
   const [checkoutError, setCheckoutError] = useState("");
 
-  const isPaid = strategy.price > 0;
-  const finalPrice = discount ? Math.max(0, strategy.price - discount) : strategy.price;
+  const pricing = calculateProductPricing(strategy.price, "STRATEGY");
+  const isPaid = pricing.originalPricePaise > 0;
+  const finalPricePaise = discount
+    ? Math.max(0, pricing.sellingPricePaise - toPaise(discount))
+    : pricing.sellingPricePaise;
+  const finalPrice = fromPaise(finalPricePaise);
 
   const handleApplyCoupon = async () => {
     if (!couponCode.trim() || !isPaid) return;
@@ -63,7 +65,7 @@ export function StrategyDetailClient({ strategy }: { strategy: PublicStrategyDet
       const res = await fetch("/api/coupons/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponCode, orderAmount: strategy.price }),
+        body: JSON.stringify({ code: couponCode, orderAmount: pricing.sellingPriceInr }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -158,7 +160,7 @@ export function StrategyDetailClient({ strategy }: { strategy: PublicStrategyDet
               </p>
 
               {/* Key Trading Metrics */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-slate-100">
                 <div className="flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
                     <Target className="w-5 h-5" />
@@ -176,16 +178,6 @@ export function StrategyDetailClient({ strategy }: { strategy: PublicStrategyDet
                   <div>
                     <div className="text-[11px] text-slate-500">Risk : Reward</div>
                     <div className="text-xs font-bold text-slate-900">{strategy.riskReward}</div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                    <Clock className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="text-[11px] text-slate-500">Timeframe</div>
-                    <div className="text-xs font-bold text-slate-900">{strategy.timeframe}</div>
                   </div>
                 </div>
 
@@ -289,21 +281,35 @@ export function StrategyDetailClient({ strategy }: { strategy: PublicStrategyDet
 
               {/* Price Display */}
               <div className="pt-2">
-                <div className="flex items-baseline gap-3">
-                  <span className="text-3xl sm:text-4xl font-black text-slate-900">
-                    {isPaid ? `₹${finalPrice.toLocaleString("en-IN")}` : "Free"}
-                  </span>
-                  {isPaid && discount && (
-                    <span className="text-base text-slate-400 line-through font-medium">
-                      ₹{strategy.price.toLocaleString("en-IN")}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 mt-1 font-medium">
-                  {isPaid
-                    ? "One-time payment • Lifetime library access"
-                    : "Included in free community resources"}
-                </p>
+                {isPaid ? (
+                  <>
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="text-3xl sm:text-4xl font-black text-slate-900">
+                        {formatInr(finalPrice)}
+                      </span>
+                      {(pricing.hasAutomaticDiscount || (discount !== null && discount > 0)) && (
+                        <span className="text-base text-slate-400 line-through font-medium">
+                          {formatInr(pricing.originalPriceInr)}
+                        </span>
+                      )}
+                      {pricing.hasAutomaticDiscount && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold uppercase">
+                          10% OFF
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1 font-medium">
+                      One-time payment • Lifetime library access
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-3xl sm:text-4xl font-black text-emerald-600">Free</div>
+                    <p className="text-xs text-slate-500 mt-1 font-medium">
+                      Included in free community resources
+                    </p>
+                  </>
+                )}
               </div>
 
               {/* Coupon Box (paid only) */}
@@ -327,7 +333,7 @@ export function StrategyDetailClient({ strategy }: { strategy: PublicStrategyDet
                   </div>
                   {discount !== null && discount > 0 && (
                     <p className="text-xs text-emerald-600 font-semibold mt-1.5 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Coupon applied: ₹{discount} off!
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Coupon applied: {formatInr(discount)} extra off!
                     </p>
                   )}
                   {couponError && (

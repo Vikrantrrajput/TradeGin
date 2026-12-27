@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { stripe } from "@/lib/stripe";
 import { isCoursesModuleEnabled } from "@/lib/features";
 import { processReferralReward } from "@/lib/services";
+import { calculateProductPricing, calculateCheckoutPricing, CouponRuleInput } from "@/lib/pricing";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
@@ -103,8 +104,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check discount strictly against PostgreSQL
-    let discountAmount = 0;
+    // Apply centralized automatic 10% discount (paid eBooks & Strategies) before optional coupon
+    const basePricing = calculateProductPricing(price, productType);
+
+    // Check discount strictly against PostgreSQL on discounted selling price
+    let validatedCoupon: CouponRuleInput | null = null;
     if (couponCode) {
       const normalizedCode = couponCode.toUpperCase().trim();
       try {
@@ -140,7 +144,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (coupon.minOrderValue && price < Number(coupon.minOrderValue)) {
+        if (coupon.minOrderValue && basePricing.sellingPriceInr < Number(coupon.minOrderValue)) {
           return NextResponse.json(
             { error: `A minimum order value of ₹${coupon.minOrderValue} is required to use this coupon.` },
             { status: 400 }
@@ -161,14 +165,11 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (coupon.discountType === "PERCENTAGE") {
-          discountAmount = (price * Number(coupon.discountValue)) / 100;
-          if (coupon.maxDiscountAmount) {
-            discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
-          }
-        } else {
-          discountAmount = Number(coupon.discountValue);
-        }
+        validatedCoupon = {
+          discountType: coupon.discountType,
+          discountValue: Number(coupon.discountValue),
+          maxDiscountAmount: coupon.maxDiscountAmount ? Number(coupon.maxDiscountAmount) : null,
+        };
       } catch (couponErr: any) {
         if (couponErr instanceof Response || couponErr?.status === 400) throw couponErr;
         console.warn("Coupon lookup failed in checkout session:", couponErr);
@@ -179,8 +180,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    discountAmount = Math.min(price, Math.round(discountAmount));
-    const finalPrice = Math.max(0, price - discountAmount);
+    const checkoutPricing = calculateCheckoutPricing(price, productType, validatedCoupon);
+    const originalPrice = checkoutPricing.originalPriceInr;
+    const discountAmount = checkoutPricing.totalDiscountInr;
+    const finalPrice = checkoutPricing.finalPriceInr;
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
     // Disable unverified mock Stripe purchase fulfillment
@@ -190,7 +193,7 @@ export async function POST(req: NextRequest) {
       process.env.STRIPE_SECRET_KEY.includes("placeholder");
 
     // Legitimate 100% discount free purchase
-    if (finalPrice === 0) {
+    if (checkoutPricing.finalPricePaise === 0) {
       try {
         const freePaymentId = `free_${Date.now()}_${Math.random().toString(36).substring(7)}`;
         const purchase = await prisma.purchase.create({
@@ -198,10 +201,10 @@ export async function POST(req: NextRequest) {
             userId,
             productId: canonicalProductId,
             productType,
-            originalPrice: price,
+            originalPrice,
             discountAmount,
             finalPrice: 0,
-            couponCode: couponCode || null,
+            couponCode: couponCode ? couponCode.toUpperCase().trim() : null,
             paymentStatus: "PAID",
             stripePaymentId: freePaymentId,
           },
@@ -262,7 +265,7 @@ export async function POST(req: NextRequest) {
               name: title,
               description: `TradeGin ${productType === "EBOOK" ? "Trading eBook" : "Video Masterclass"} - Lifetime Library Access`,
             },
-            unit_amount: Math.round(finalPrice * 100),
+            unit_amount: checkoutPricing.finalPricePaise,
           },
           quantity: 1,
         },

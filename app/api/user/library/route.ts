@@ -76,7 +76,6 @@ export async function GET() {
             slug: dbStrategy.slug,
             category: dbStrategy.category || "Trading Strategy",
             market: dbStrategy.market,
-            timeframe: dbStrategy.timeframe,
             pages: dbStrategy.pages || null,
             hasPdf: Boolean(dbStrategy.fileKey),
             coverImage: dbStrategy.coverImage || null,

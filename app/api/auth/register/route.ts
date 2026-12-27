@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { isArchivedAccountEmail } from "@/lib/auth.config";
 import { getDevUserByEmail, createDevUser, getDevUserByReferralCode } from "@/lib/dev-store";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import bcrypt from "bcryptjs";
@@ -72,14 +73,14 @@ export async function POST(req: NextRequest) {
 
       dbAvailable = true;
 
-      // Check referrer if code provided
+      // Check referrer if code provided (exclude archived accounts)
       let referrerId: string | null = null;
-      if (referralCode) {
+      if (referralCode && referralCode.trim()) {
         const referrer = await prisma.user.findUnique({
           where: { referralCode: referralCode.toUpperCase().trim() },
-          select: { id: true },
+          select: { id: true, email: true },
         });
-        if (referrer) {
+        if (referrer && !isArchivedAccountEmail(referrer.email)) {
           referrerId = referrer.id;
         }
       }
@@ -103,33 +104,32 @@ export async function POST(req: NextRequest) {
       // Hash password
       const passwordHash = await bcrypt.hash(password, 12);
 
-      // Create user (role is strictly USER — never read from client payload)
-      const newUser = await prisma.user.create({
-        data: {
-          name,
-          email: normalizedEmail,
-          passwordHash,
-          role: "USER",
-          referralCode: userReferralCode,
-          referredById: referrerId,
-        },
-      });
+      // Create user and referral attribution atomically in one transaction
+      const newUser = await prisma.$transaction(async (tx) => {
+        const createdUser = await tx.user.create({
+          data: {
+            name,
+            email: normalizedEmail,
+            passwordHash,
+            role: "USER",
+            referralCode: userReferralCode,
+            referredById: referrerId,
+          },
+        });
 
-      // If referred by someone, create Referral record
-      if (referrerId) {
-        try {
-          await prisma.referral.create({
+        if (referrerId) {
+          await tx.referral.create({
             data: {
               referrerId,
-              referredUserId: newUser.id,
+              referredUserId: createdUser.id,
               status: "PENDING",
               rewardAmount: 0,
             },
           });
-        } catch (err) {
-          console.error("Error creating referral record:", err);
         }
-      }
+
+        return createdUser;
+      });
 
       return NextResponse.json(
         {

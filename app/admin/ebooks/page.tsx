@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { AdminMediaUploader } from "@/components/admin/AdminMediaUploader";
+import { calculateProductPricing, formatInr } from "@/lib/pricing";
 
 interface EbookChapterItem {
   id: string;
@@ -627,17 +628,31 @@ export default function AdminEbooksPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                        Price (₹) *
+                        Original Price (₹) *
                       </label>
                       <input
                         type="number"
                         required
                         min="1"
-                        placeholder="e.g. 499"
+                        step="0.01"
+                        placeholder="e.g. 1499"
                         value={formData.price}
                         onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                         className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
                       />
+                      {(() => {
+                        const p = calculateProductPricing(Number(formData.price || 0), "EBOOK");
+                        return p.originalPricePaise > 0 ? (
+                          <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                            Entered price is Original Price ({formatInr(p.originalPriceInr)}). Customer Selling Price after 10% OFF:{" "}
+                            <strong className="text-slate-900">{formatInr(p.sellingPriceInr)}</strong>
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Entered price is the original price; customers automatically get 10% OFF.
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">

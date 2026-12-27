@@ -13,12 +13,25 @@ export async function GET(req: NextRequest) {
     const userId = session.user.id;
 
     try {
-      const [referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg, refSettings] = await Promise.all([
+      const [currentUser, referrals, ledgerEntries, rawAvailableBalance, creditAgg, reversalAgg, refSettings] = await Promise.all([
+        prisma.user.findUnique({
+          where: { id: userId },
+          select: { referralCode: true },
+        }),
         prisma.referral.findMany({
           where: { referrerId: userId },
           include: {
             referredUser: {
-              select: { name: true, email: true, createdAt: true },
+              select: {
+                name: true,
+                email: true,
+                createdAt: true,
+                purchases: {
+                  where: { paymentStatus: "PAID" },
+                  select: { id: true },
+                  take: 1,
+                },
+              },
             },
           },
           orderBy: { createdAt: "desc" },
@@ -50,22 +63,36 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        referrals: referrals.map((r) => ({
-          id: r.id,
-          name: r.referredUser.name,
-          email: r.referredUser.email
-            ? r.referredUser.email.replace(/(.{2}).+(@.+)/, "$1***$2")
-            : "—",
-          joined: r.referredUser.createdAt
-            ? new Date(r.referredUser.createdAt).toLocaleDateString("en-IN", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              })
-            : "—",
-          status: r.status,
-          reward: r.status === "REWARDED" ? "₹" + Number(r.rewardAmount) : "Pending purchase",
-        })),
+        referralCode: currentUser?.referralCode || "",
+        referrals: referrals.map((r) => {
+          const hasPaidPurchase = Boolean(r.purchaseId || r.referredUser.purchases.length > 0);
+          return {
+            id: r.id,
+            name: r.referredUser.name,
+            email: r.referredUser.email
+              ? r.referredUser.email.replace(/(.{2}).+(@.+)/, "$1***$2")
+              : "—",
+            joined: r.referredUser.createdAt
+              ? new Date(r.referredUser.createdAt).toLocaleDateString("en-IN", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                })
+              : "—",
+            status: r.status,
+            hasPaidPurchase,
+            reward:
+              r.status === "REWARDED"
+                ? "₹" + Number(r.rewardAmount)
+                : r.status === "REVERSED"
+                ? "Reversed"
+                : r.status === "INELIGIBLE"
+                ? "Ineligible (₹0)"
+                : hasPaidPurchase
+                ? "Processing"
+                : "Pending purchase",
+          };
+        }),
         ledger: ledgerEntries.map((e) => ({
           id: e.id,
           description: e.description,

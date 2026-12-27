@@ -92,13 +92,11 @@ export default async function HomePage() {
       title: s.title,
       slug: s.slug,
       category: s.category,
-      timeframe: s.timeframe,
       winRate: s.winRate,
       riskReward: s.riskReward,
       market: s.market,
       description: s.description,
       rules: s.rules || [],
-      indicatorBadge: s.indicatorBadge || "Pure Price Action",
       difficulty: s.difficulty as any,
       price: Number(s.price ?? 0),
       coverImage: s.coverImage || null,
@@ -342,13 +340,11 @@ export default async function HomePage() {
                   title={s.title}
                   slug={s.slug}
                   category={s.category}
-                  timeframe={s.timeframe}
                   winRate={s.winRate}
                   riskReward={s.riskReward}
                   market={s.market}
                   description={s.description}
                   rules={s.rules}
-                  indicatorBadge={s.indicatorBadge}
                   difficulty={s.difficulty}
                   price={s.price}
                   coverImage={s.coverImage}

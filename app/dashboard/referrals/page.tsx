@@ -20,7 +20,8 @@ interface ReferralEntry {
   name: string;
   email: string;
   joined: string;
-  status: "REWARDED" | "PENDING" | "REVERSED";
+  status: "REWARDED" | "PENDING" | "REVERSED" | "INELIGIBLE";
+  hasPaidPurchase?: boolean;
   reward: string;
 }
 
@@ -49,6 +50,7 @@ export default function ReferralsDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [referrals, setReferrals] = useState<ReferralEntry[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [apiReferralCode, setApiReferralCode] = useState<string>("");
   const [stats, setStats] = useState<ReferralStats>({
     totalEarned: 0,
     availableBalance: 0,
@@ -58,7 +60,10 @@ export default function ReferralsDashboardPage() {
     conversionRate: 0,
   });
 
-  const referralCode = (session?.user as { referralCode?: string } | undefined)?.referralCode || "";
+  const referralCode =
+    apiReferralCode ||
+    (session?.user as { referralCode?: string } | undefined)?.referralCode ||
+    "";
   const appUrl =
     typeof window !== "undefined"
       ? window.location.origin
@@ -80,6 +85,7 @@ export default function ReferralsDashboardPage() {
             ? settingsData.settings.minWithdrawalAmount
             : undefined;
         if (active && data.success) {
+          if (data.referralCode) setApiReferralCode(data.referralCode);
           setReferrals(data.referrals || []);
           setLedger(data.ledger || []);
           if (data.stats) {
@@ -265,11 +271,19 @@ export default function ReferralsDashboardPage() {
                     <td className="py-3.5">
                       {friend.status === "REWARDED" ? (
                         <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-100">
-                          Rewarded
+                          Reward Credited
                         </span>
                       ) : friend.status === "REVERSED" ? (
                         <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold border border-rose-100">
-                          Reversed
+                          Reward Reversed
+                        </span>
+                      ) : friend.status === "INELIGIBLE" ? (
+                        <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold border border-slate-200">
+                          Ineligible Purchase
+                        </span>
+                      ) : friend.hasPaidPurchase ? (
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold border border-indigo-100">
+                          <Clock className="w-3 h-3 inline mr-0.5" />Processing Reward
                         </span>
                       ) : (
                         <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-100">

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { toPaise, fromPaise, calculateCouponDiscountPaise } from "@/lib/pricing";
 import { z } from "zod";
 
 const validateSchema = z.object({
@@ -75,24 +76,19 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      let discountAmount = 0;
-      if (coupon.discountType === "PERCENTAGE") {
-        discountAmount = (orderAmount * Number(coupon.discountValue)) / 100;
-        if (coupon.maxDiscountAmount) {
-          discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
-        }
-      } else {
-        discountAmount = Number(coupon.discountValue);
-      }
-
-      discountAmount = Math.min(orderAmount, discountAmount);
-      const finalPrice = Math.max(0, orderAmount - discountAmount);
+      const baseAmountPaise = toPaise(orderAmount);
+      const couponDiscountPaise = calculateCouponDiscountPaise(baseAmountPaise, {
+        discountType: coupon.discountType,
+        discountValue: Number(coupon.discountValue),
+        maxDiscountAmount: coupon.maxDiscountAmount ? Number(coupon.maxDiscountAmount) : null,
+      });
+      const finalPricePaise = Math.max(0, baseAmountPaise - couponDiscountPaise);
 
       return NextResponse.json({
         success: true,
         code: coupon.code,
-        discountAmount: Math.round(discountAmount),
-        finalPrice: Math.round(finalPrice),
+        discountAmount: fromPaise(couponDiscountPaise),
+        finalPrice: fromPaise(finalPricePaise),
       });
     } catch (dbErr) {
       console.error("Database error querying coupon:", dbErr);

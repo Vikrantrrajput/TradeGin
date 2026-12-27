@@ -14,6 +14,9 @@ const adminSettingsSchema = z.object({
   withdrawalsEnabled: z.boolean().optional(),
   referralCommissionPercent: z.coerce.number().finite().min(0).max(100).optional(),
   ebookReferralAmount: z.coerce.number().finite().min(0).max(100000).optional(),
+  strategyReferralAmount: z
+    .union([z.null(), z.literal(""), z.coerce.number().finite().min(0).max(100000)])
+    .optional(),
   courseReferralAmount: z.coerce.number().finite().min(0).max(100000).optional(),
   minWithdrawalAmount: z.coerce.number().finite().min(10).max(100000).optional(),
   policyPrivacyUrl: z.string().trim().min(1).max(300).optional(),
@@ -42,10 +45,27 @@ export async function GET() {
           businessInfo: configMap["business_info"] || "TradeGin Digital Education Platform",
           referralProgramEnabled: configMap["referral_program_enabled"] !== "false",
           withdrawalsEnabled: configMap["withdrawals_enabled"] === "true",
-          referralCommissionPercent: Number(configMap["referral_commission_percent"] || 10),
-          ebookReferralAmount: Number(configMap["ebook_referral_amount"] || 100),
-          courseReferralAmount: Number(configMap["course_referral_amount"] || 1000),
-          minWithdrawalAmount: Number(configMap["min_withdrawal_amount"] || 500),
+          referralCommissionPercent:
+            configMap["referral_commission_percent"] !== undefined
+              ? Number(configMap["referral_commission_percent"])
+              : 10,
+          ebookReferralAmount:
+            configMap["ebook_referral_amount"] !== undefined
+              ? Number(configMap["ebook_referral_amount"])
+              : 100,
+          strategyReferralAmount:
+            configMap["strategy_fixed_reward_fallback"] !== undefined &&
+            configMap["strategy_fixed_reward_fallback"].trim() !== ""
+              ? Number(configMap["strategy_fixed_reward_fallback"])
+              : null,
+          courseReferralAmount:
+            configMap["course_referral_amount"] !== undefined
+              ? Number(configMap["course_referral_amount"])
+              : 1000,
+          minWithdrawalAmount:
+            configMap["min_withdrawal_amount"] !== undefined
+              ? Number(configMap["min_withdrawal_amount"])
+              : 500,
           policyPrivacyUrl: configMap["policy_privacy_url"] || "/privacy",
           policyTermsUrl: configMap["policy_terms_url"] || "/terms",
           policyRefundUrl: configMap["policy_refund_url"] || "/refund-policy",
@@ -71,6 +91,7 @@ export async function GET() {
           withdrawalsEnabled: false,
           referralCommissionPercent: 10,
           ebookReferralAmount: 100,
+          strategyReferralAmount: null,
           courseReferralAmount: 1000,
           minWithdrawalAmount: 500,
           policyPrivacyUrl: "/privacy",
@@ -113,6 +134,7 @@ export async function POST(req: NextRequest) {
       withdrawalsEnabled,
       referralCommissionPercent,
       ebookReferralAmount,
+      strategyReferralAmount,
       courseReferralAmount,
       minWithdrawalAmount,
       policyPrivacyUrl,
@@ -121,6 +143,7 @@ export async function POST(req: NextRequest) {
     } = parsed.data;
 
     const updates: { key: string; value: string }[] = [];
+    const deletes: string[] = [];
 
     if (storeName !== undefined) updates.push({ key: "store_name", value: storeName });
     if (supportEmail !== undefined) updates.push({ key: "support_email", value: supportEmail });
@@ -137,6 +160,16 @@ export async function POST(req: NextRequest) {
     }
     if (ebookReferralAmount !== undefined) {
       updates.push({ key: "ebook_referral_amount", value: String(ebookReferralAmount) });
+    }
+    if (strategyReferralAmount !== undefined) {
+      if (strategyReferralAmount === null || strategyReferralAmount === "") {
+        deletes.push("strategy_fixed_reward_fallback");
+      } else {
+        updates.push({
+          key: "strategy_fixed_reward_fallback",
+          value: String(strategyReferralAmount),
+        });
+      }
     }
     if (courseReferralAmount !== undefined) {
       updates.push({ key: "course_referral_amount", value: String(courseReferralAmount) });
@@ -156,6 +189,11 @@ export async function POST(req: NextRequest) {
           create: { key: item.key, value: item.value },
         });
       }
+      if (deletes.length > 0) {
+        await prisma.platformSetting.deleteMany({
+          where: { key: { in: deletes } },
+        });
+      }
       await prisma.auditLog.create({
         data: {
           userId: session.user.id,
@@ -164,6 +202,7 @@ export async function POST(req: NextRequest) {
           entityId: "platform",
           metadata: JSON.stringify({
             updatedKeys: updates.map((u) => u.key),
+            deletedKeys: deletes,
             withdrawalsEnabled:
               withdrawalsEnabled !== undefined ? withdrawalsEnabled === true : undefined,
           }),

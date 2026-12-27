@@ -20,6 +20,7 @@ export async function GET() {
           minWithdrawalAmount: referralSettings.minWithdrawal,
           referralCommissionPercent: referralSettings.commissionPercent,
           ebookReferralAmount: referralSettings.ebookAmount,
+          strategyReferralAmount: referralSettings.strategyAmount,
           courseReferralAmount: referralSettings.courseAmount,
           referralProgramEnabled: referralSettings.enabled,
           withdrawalsEnabled,
